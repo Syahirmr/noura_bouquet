@@ -1,3 +1,25 @@
+# AGENTS.md — Noura Bouquet Ops & Finance PWA
+
+## Stack
+- Next.js (App Router, src/), TypeScript (strict), Tailwind CSS, lucide-react, zod
+- DB: Neon Serverless Postgres (`@neondatabase/serverless`) + Drizzle ORM (`drizzle-orm/neon-http`)
+- Auth: 6-digit PIN Gate -> HttpOnly signed cookie (HMAC-SHA256 via Web Crypto API for Edge/Node compatibility)
+- AI OCR (Phase 3): `@google/genai` server-side route only
+
+## Hard Engineering Rules
+1. NEVER read `node_modules/`, `.next/`, or `package-lock.json`.
+2. NEVER expose `APP_PIN`, `DATABASE_URL`, `SESSION_SECRET`, or `GEMINI_API_KEY` to client components (`NEXT_PUBLIC_*` forbidden for secrets).
+3. All money stored in PostgreSQL as `integer` (IDR, no floating point).
+4. `qty` on receipt items MUST be nullable (`integer`); `unit_price` calculated safely (`qty && qty > 0 ? Math.round(totalPrice / qty) : null`) to prevent `Infinity`/`NaN`.
+5. Validate all API/Server Action payloads with `zod`.
+6. Follow `DESIGN_SPEC.md` strictly (Mobile-First, Anti-AI-Slop).
+7. Fail-Fast: Max 2 retries on the same error, then STOP and report exact error.
+
+## Commands
+- Push schema: `npm run db:push`
+- Seed DB: `npm run db:seed`
+- Build check: `npm run build`
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
@@ -15,3 +37,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Phase 1 Learnings (DO NOT REGRESS)
+- Next.js 16.5.3 uses src/proxy.ts (NOT middleware.ts). Keep cacheComponents disabled in 
+ext.config.ts so orce-dynamic pages compile cleanly.
+- Zod v4 is installed; use Zod v4-compatible error/schema APIs.
+- For /api/* routes in src/proxy.ts, return JSON 401 when unauthenticated (do not HTML-redirect API calls).

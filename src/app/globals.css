@@ -1,26 +1,66 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-blush-canvas: #FCF8F9;
+  --color-card-white: #FFFFFF;
+  --color-pale-pink: #F3D7DC;
+  --color-piggy-pink: #F5C7D0;
+  --color-rose-gold: #D98D9A;
+  --color-burgundy: #5B0F1B;
+  --color-burgundy-dark: #3E0911;
+  --color-muted-plum: #7A565D;
+  --color-profit-text: #1F6E4A;
+  --color-profit-bg: #EAF6F0;
+  --color-danger-text: #9E1C2E;
+  --color-danger-bg: #FDECEF;
+
+  --font-serif: var(--font-cormorant), Georgia, serif;
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+
+  --shadow-bento: 0 4px 20px -4px rgba(91, 15, 27, 0.06);
+  --shadow-nav: 0 -4px 24px -4px rgba(91, 15, 27, 0.08);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html,
+body {
+  background-color: #FCF8F9;
+  color: #3E0911;
+}
+
+@keyframes pin-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(4px);
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.animate-shake {
+  animation: pin-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-up 0.22s ease-out both;
 }
