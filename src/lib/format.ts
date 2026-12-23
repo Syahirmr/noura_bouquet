@@ -10,6 +10,36 @@ export function formatIDR(amount: number): string {
   return safe < 0 ? `-Rp${formatted}` : `Rp${formatted}`;
 }
 
+export function formatCompactIDR(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  const abs = Math.abs(safe);
+  const sign = safe < 0 ? "-" : "";
+
+  if (abs >= 1_000_000) {
+    const millions = Math.round((abs / 1_000_000) * 10) / 10;
+    const label = Number.isInteger(millions)
+      ? String(millions)
+      : millions.toFixed(1).replace(".", ",");
+    return `${sign}Rp${label}jt`;
+  }
+
+  if (abs >= 1_000) {
+    const thousands = Math.round(abs / 1_000);
+    return `${sign}Rp${thousands}rb`;
+  }
+
+  return formatIDR(safe);
+}
+
+export function formatShortWibDate(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "short",
+    timeZone: WIB_TIME_ZONE,
+  }).format(date);
+}
+
 export function formatDateID(isoDate: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (!match) return isoDate;

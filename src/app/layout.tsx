@@ -1,10 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
+import { MotionProvider } from "@/components/MotionProvider";
 import "./globals.css";
 
 const cormorantGaramond = Cormorant_Garamond({
   subsets: ["latin"],
   weight: ["500", "600", "700"],
+  style: ["normal", "italic"],
   variable: "--font-cormorant",
   display: "swap",
 });
@@ -43,8 +45,8 @@ export default function RootLayout({
       lang="id"
       className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} h-full`}
     >
-      <body className="min-h-full bg-blush-canvas font-sans text-burgundy-dark antialiased">
-        {children}
+      <body className="min-h-full font-sans text-burgundy-dark antialiased">
+        <MotionProvider>{children}</MotionProvider>
       </body>
     </html>
   );

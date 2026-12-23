@@ -43,3 +43,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ext.config.ts so orce-dynamic pages compile cleanly.
 - Zod v4 is installed; use Zod v4-compatible error/schema APIs.
 - For /api/* routes in src/proxy.ts, return JSON 401 when unauthenticated (do not HTML-redirect API calls).
+
+## Non-Negotiable Pillars (ALL PHASES)
+1. **High Performance**: Always use LazyMotion + domAnimation (m.*) for framer-motion; animate GPU-only properties (	ransform, opacity); always client-compress user-uploaded images (<= 320x320 WebP/JPEG via <canvas>) before sending to API; keep Server Components as default.
+2. **Clean Architecture**: Keep components small, modular, strictly typed (zero ny), clear visual hierarchy for non-technical users, zero duplicate metrics.
+3. **Security First**: Validate every API payload with Zod v4; enforce auth in src/proxy.ts (JSON 401 for /api/*, redirect /pin for pages); reject image/svg+xml and enforce strict MIME + byte-size caps on uploaded image data URIs; never expose secrets to client bundles.

@@ -19,8 +19,8 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!isAuthenticated) {
-    if (pathname.startsWith("/api/")) {
-      return NextResponse.json({ error: "Tidak terautentikasi." }, { status: 401 });
+    if (pathname === "/api" || pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     return NextResponse.redirect(new URL("/pin", request.url));
   }

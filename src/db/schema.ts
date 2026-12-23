@@ -64,6 +64,18 @@ export const orders = pgTable("orders", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const profileSettings = pgTable("profile_settings", {
+  id: serial("id").primaryKey(),
+  displayName: text("display_name").notNull().default("Bebezaa."),
+  subtitle: text("subtitle").notNull().default("Noura Bouquet · Studio"),
+  noteText: text("note_text").default("Semangat ngerangkai hari ini"),
+  quoteText: text("quote_text").default(
+    "Pelan-pelan, setiap tangkai jadi cerita.",
+  ),
+  avatarData: text("avatar_data"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export type Budget = typeof budgets.$inferSelect;
 export type NewBudget = typeof budgets.$inferInsert;
 
@@ -75,3 +87,6 @@ export type NewReceiptItem = typeof receiptItems.$inferInsert;
 
 export type Order = typeof orders.$inferSelect;
 export type NewOrder = typeof orders.$inferInsert;
+
+export type ProfileSetting = typeof profileSettings.$inferSelect;
+export type NewProfileSetting = typeof profileSettings.$inferInsert;
