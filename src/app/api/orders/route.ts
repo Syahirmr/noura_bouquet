@@ -11,9 +11,26 @@ import {
   type OrderMaterialUsage,
 } from "@/db/schema";
 import { roundQty } from "@/lib/inventory";
-import { upsertBouquetRecipe } from "@/lib/recipes";
+import {
+  normalizeMiscCostForRead,
+  resolveMiscCostForWrite,
+  upsertBouquetRecipe,
+} from "@/lib/recipes";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+const miscCostItemSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, "Nama biaya pendukung wajib diisi.")
+    .max(60, "Nama biaya maksimal 60 karakter."),
+  amount: z
+    .number()
+    .int("Nominal biaya harus bilangan bulat.")
+    .min(0, "Nominal biaya tidak boleh negatif.")
+    .max(100_000_000, "Nominal biaya terlalu besar."),
+});
 
 const orderMaterialInputSchema = z.object({
   inventoryItemId: z
@@ -59,6 +76,10 @@ const createOrderSchema = z.object({
     .min(0, "Biaya pendukung tidak boleh negatif.")
     .max(500_000_000, "Biaya pendukung terlalu besar.")
     .default(0),
+  miscCostItems: z
+    .array(miscCostItemSchema)
+    .max(20, "Maksimal 20 item biaya pendukung.")
+    .optional(),
   saveAsRecipe: z.boolean().default(false),
   materials: z.array(orderMaterialInputSchema).max(50).optional(),
   status: z.enum(["pending", "done", "cancelled"]).default("pending"),
@@ -96,6 +117,10 @@ export async function GET() {
 
     const data = orderList.map((order) => ({
       ...order,
+      miscCostItems: normalizeMiscCostForRead(
+        order.miscCostItems,
+        order.miscCost,
+      ),
       usages: usagesByOrder.get(order.id) ?? [],
     }));
 
@@ -184,9 +209,12 @@ export async function POST(request: NextRequest) {
     0,
   );
 
-  const computedCogs = materialsCogs + input.miscCost;
+  const { miscCost: resolvedMiscCost, miscCostItems: resolvedMiscCostItems } =
+    resolveMiscCostForWrite(input.miscCostItems, input.miscCost);
+
+  const computedCogs = materialsCogs + resolvedMiscCost;
   const finalEstimatedCogs =
-    usageSnapshots.length > 0 &&
+    (usageSnapshots.length > 0 || resolvedMiscCost > 0) &&
     (input.estimatedCogs === undefined || input.estimatedCogs === 0)
       ? computedCogs
       : (input.estimatedCogs ?? computedCogs);
@@ -202,7 +230,8 @@ export async function POST(request: NextRequest) {
         sellingPrice: input.sellingPrice,
         estimatedCogs: finalEstimatedCogs,
         recipeId: input.recipeId ?? null,
-        miscCost: input.miscCost,
+        miscCost: resolvedMiscCost,
+        miscCostItems: resolvedMiscCostItems,
         status: input.status,
         notes: normalizedNotes,
       })
@@ -249,7 +278,8 @@ export async function POST(request: NextRequest) {
         const savedRecipe = await upsertBouquetRecipe({
           name: input.bouquetName,
           defaultSellingPrice: input.sellingPrice,
-          miscCost: input.miscCost,
+          miscCost: resolvedMiscCost,
+          miscCostItems: resolvedMiscCostItems,
           notes: null,
           items: usageSnapshots.map((s) => ({
             inventoryItemId: s.inventoryItemId,

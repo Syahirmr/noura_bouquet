@@ -5,8 +5,68 @@ import {
   bouquetRecipes,
   inventoryItems,
   type BouquetRecipe,
+  type MiscCostItem,
 } from "@/db/schema";
 import { roundQty, type InventoryUnit } from "./inventory";
+
+export function normalizeMiscCostForRead(
+  items: MiscCostItem[] | null | undefined,
+  miscCost: number,
+): MiscCostItem[] {
+  const validItems: MiscCostItem[] = [];
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (
+        item &&
+        typeof item.label === "string" &&
+        item.label.trim().length > 0 &&
+        typeof item.amount === "number" &&
+        Number.isFinite(item.amount) &&
+        item.amount > 0
+      ) {
+        validItems.push({
+          label: item.label.trim().slice(0, 60),
+          amount: Math.round(item.amount),
+        });
+      }
+    }
+  }
+
+  if (validItems.length === 0 && miscCost > 0) {
+    return [{ label: "Biaya Pendukung", amount: Math.round(miscCost) }];
+  }
+
+  return validItems;
+}
+
+export function resolveMiscCostForWrite(
+  miscCostItems: MiscCostItem[] | undefined,
+  legacyMiscCost: number | undefined,
+): { miscCost: number; miscCostItems: MiscCostItem[] } {
+  if (miscCostItems !== undefined) {
+    const cleanItems = miscCostItems
+      .map((item) => ({
+        label: item.label.trim().slice(0, 60),
+        amount: Math.max(0, Math.round(item.amount)),
+      }))
+      .filter((item) => item.label.length > 0 && item.amount > 0);
+
+    const total = cleanItems.reduce((sum, item) => sum + item.amount, 0);
+    return {
+      miscCost: total,
+      miscCostItems: cleanItems,
+    };
+  }
+
+  const resolvedAmt = Math.max(0, Math.round(legacyMiscCost ?? 0));
+  return {
+    miscCost: resolvedAmt,
+    miscCostItems:
+      resolvedAmt > 0
+        ? [{ label: "Biaya Pendukung", amount: resolvedAmt }]
+        : [],
+  };
+}
 
 export type RecipeItemWithInventoryDTO = {
   id: number;
@@ -23,6 +83,7 @@ export type RecipeWithLiveCogsDTO = {
   name: string;
   defaultSellingPrice: number;
   miscCost: number;
+  miscCostItems: MiscCostItem[];
   notes: string | null;
   estimatedCogs: number;
   items: RecipeItemWithInventoryDTO[];
@@ -82,11 +143,16 @@ export async function getRecipesWithLiveCogs(): Promise<
       (sum, item) => sum + Math.round(item.qtyUsed * item.unitPrice),
       0,
     );
+    const resolvedMiscItems = normalizeMiscCostForRead(
+      recipe.miscCostItems,
+      recipe.miscCost,
+    );
     return {
       id: recipe.id,
       name: recipe.name,
       defaultSellingPrice: recipe.defaultSellingPrice,
       miscCost: recipe.miscCost,
+      miscCostItems: resolvedMiscItems,
       notes: recipe.notes,
       estimatedCogs: materialsCogs + recipe.miscCost,
       items,
@@ -97,7 +163,8 @@ export async function getRecipesWithLiveCogs(): Promise<
 export type UpsertRecipeInput = {
   name: string;
   defaultSellingPrice: number;
-  miscCost: number;
+  miscCost?: number;
+  miscCostItems?: MiscCostItem[];
   notes?: string | null;
   items: { inventoryItemId: number; qtyUsed: number }[];
 };
@@ -109,6 +176,8 @@ export async function upsertBouquetRecipe(
   const trimmedName = input.name.trim();
   const normalizedNotes =
     input.notes && input.notes.trim().length > 0 ? input.notes.trim() : null;
+  const { miscCost: resolvedMiscCost, miscCostItems: resolvedMiscItems } =
+    resolveMiscCostForWrite(input.miscCostItems, input.miscCost);
 
   // Merge duplicate inventoryItemId entries safely
   const mergedItems = new Map<number, number>();
@@ -133,7 +202,8 @@ export async function upsertBouquetRecipe(
       .set({
         name: trimmedName,
         defaultSellingPrice: input.defaultSellingPrice,
-        miscCost: input.miscCost,
+        miscCost: resolvedMiscCost,
+        miscCostItems: resolvedMiscItems,
         notes: normalizedNotes,
         updatedAt: now,
       })
@@ -164,7 +234,8 @@ export async function upsertBouquetRecipe(
       .values({
         name: trimmedName,
         defaultSellingPrice: input.defaultSellingPrice,
-        miscCost: input.miscCost,
+        miscCost: resolvedMiscCost,
+        miscCostItems: resolvedMiscItems,
         notes: normalizedNotes,
         updatedAt: now,
       })

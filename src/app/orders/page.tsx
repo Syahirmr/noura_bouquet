@@ -10,7 +10,10 @@ import {
 import { getDb } from "@/db";
 import { inventoryItems, orderMaterialUsages, orders } from "@/db/schema";
 import { roundQty, syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
-import { getRecipesWithLiveCogs } from "@/lib/recipes";
+import {
+  getRecipesWithLiveCogs,
+  normalizeMiscCostForRead,
+} from "@/lib/recipes";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +65,7 @@ export default async function OrdersPage() {
     estimatedCogs: o.estimatedCogs,
     recipeId: o.recipeId,
     miscCost: o.miscCost,
+    miscCostItems: normalizeMiscCostForRead(o.miscCostItems, o.miscCost),
     status: o.status,
     notes: o.notes,
     usages: usagesByOrder.get(o.id) ?? [],

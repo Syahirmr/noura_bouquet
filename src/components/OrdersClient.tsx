@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { MiscCostItem } from "@/db/schema";
 import { formatDateID, formatIDR, getTodayWibIsoDate } from "@/lib/format";
 import {
   formatQty,
@@ -49,6 +50,7 @@ export type OrderDTO = {
   estimatedCogs: number;
   recipeId: number | null;
   miscCost: number;
+  miscCostItems: MiscCostItem[];
   status: OrderStatus;
   notes: string | null;
   usages: OrderUsageDTO[];
@@ -79,6 +81,12 @@ type SelectedMaterialLine = {
   qtyStr: string;
 };
 
+type DraftMiscCostRow = {
+  key: string;
+  label: string;
+  amountStr: string;
+};
+
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
 
 const FRACTION_CHIPS: { label: string; value: number }[] = [
@@ -88,7 +96,12 @@ const FRACTION_CHIPS: { label: string; value: number }[] = [
   { label: "1", value: 1 },
 ];
 
-const MISC_COST_CHIPS = [500, 1000, 2000] as const;
+const QUICK_MISC_CHIPS: { chipLabel: string; label: string; amount: number }[] =
+  [
+    { chipLabel: "+ Lem Rp500", label: "Lem", amount: 500 },
+    { chipLabel: "+ Pita Rp1.000", label: "Pita", amount: 1000 },
+    { chipLabel: "+ Kartu Rp2.000", label: "Kartu", amount: 2000 },
+  ];
 
 const STATUS_META: Record<
   OrderStatus,
@@ -167,7 +180,8 @@ export function OrdersClient({
   const [pickerMaterialId, setPickerMaterialId] = useState<string>(
     inventoryOptions[0] ? String(inventoryOptions[0].id) : "",
   );
-  const [miscCostStr, setMiscCostStr] = useState("");
+  const [miscCostRows, setMiscCostRows] = useState<DraftMiscCostRow[]>([]);
+  const [miscRowCounter, setMiscRowCounter] = useState(1);
   const [manualCogsStr, setManualCogsStr] = useState("");
   const [cogsManuallyEdited, setCogsManuallyEdited] = useState(false);
   const [saveAsRecipe, setSaveAsRecipe] = useState(false);
@@ -192,7 +206,8 @@ export function OrdersClient({
     setPickerMaterialId(
       inventoryOptions[0] ? String(inventoryOptions[0].id) : "",
     );
-    setMiscCostStr("");
+    setMiscCostRows([]);
+    setMiscRowCounter(1);
     setManualCogsStr("");
     setCogsManuallyEdited(false);
     setSaveAsRecipe(false);
@@ -209,7 +224,15 @@ export function OrdersClient({
       if (recipe.defaultSellingPrice > 0) {
         setSellingPriceStr(String(recipe.defaultSellingPrice));
       }
-      setMiscCostStr(recipe.miscCost > 0 ? String(recipe.miscCost) : "");
+      const nowStamp = Date.now();
+      setMiscCostRows(
+        recipe.miscCostItems.map((item, idx) => ({
+          key: `recipe-misc-${idx}-${nowStamp}`,
+          label: item.label,
+          amountStr: String(item.amount),
+        })),
+      );
+      setMiscRowCounter(recipe.miscCostItems.length + 1);
       setMaterialLines(
         recipe.items.map((item) => {
           const liveInv = inventoryById.get(item.inventoryItemId);
@@ -307,9 +330,16 @@ export function OrdersClient({
     [materialLines],
   );
 
-  const miscCostNum = parseIntInput(miscCostStr);
-  const autoComputedCogs = materialsSubtotal + miscCostNum;
-  const hasAutoCogsSource = materialLines.length > 0 || miscCostNum > 0;
+  const miscCostTotal = useMemo(
+    () =>
+      miscCostRows.reduce(
+        (sum, row) => sum + parseIntInput(row.amountStr),
+        0,
+      ),
+    [miscCostRows],
+  );
+  const autoComputedCogs = materialsSubtotal + miscCostTotal;
+  const hasAutoCogsSource = materialLines.length > 0 || miscCostTotal > 0;
   const effectiveCogs =
     hasAutoCogsSource && !cogsManuallyEdited
       ? autoComputedCogs
@@ -317,6 +347,60 @@ export function OrdersClient({
 
   const sellingNum = parseIntInput(sellingPriceStr);
   const previewProfit = sellingNum - effectiveCogs;
+
+  const handleAddMiscCostRow = () => {
+    setMiscCostRows((prev) => [
+      ...prev,
+      {
+        key: `misc-${miscRowCounter}-${Date.now()}`,
+        label: "",
+        amountStr: "",
+      },
+    ]);
+    setMiscRowCounter((c) => c + 1);
+    setCogsManuallyEdited(false);
+  };
+
+  const handleQuickAddMiscChip = (label: string, amount: number) => {
+    setMiscCostRows((prev) => {
+      const targetLower = label.trim().toLowerCase();
+      const matchIndex = prev.findIndex(
+        (row) => row.label.trim().toLowerCase() === targetLower,
+      );
+      if (matchIndex !== -1) {
+        return prev.map((row, idx) => {
+          if (idx !== matchIndex) return row;
+          const nextAmount = parseIntInput(row.amountStr) + amount;
+          return { ...row, amountStr: String(nextAmount) };
+        });
+      }
+      return [
+        ...prev,
+        {
+          key: `misc-chip-${Date.now()}-${prev.length + 1}`,
+          label,
+          amountStr: String(amount),
+        },
+      ];
+    });
+    setMiscRowCounter((c) => c + 1);
+    setCogsManuallyEdited(false);
+  };
+
+  const handleUpdateMiscCostRow = (
+    key: string,
+    patch: Partial<DraftMiscCostRow>,
+  ) => {
+    setMiscCostRows((prev) =>
+      prev.map((row) => (row.key === key ? { ...row, ...patch } : row)),
+    );
+    setCogsManuallyEdited(false);
+  };
+
+  const handleRemoveMiscCostRow = (key: string) => {
+    setMiscCostRows((prev) => prev.filter((row) => row.key !== key));
+    setCogsManuallyEdited(false);
+  };
 
   const handleAddMaterialLine = () => {
     const invId = Number(pickerMaterialId);
@@ -410,6 +494,29 @@ export function OrdersClient({
       return;
     }
 
+    const preparedMiscCostItems: MiscCostItem[] = [];
+    for (const row of miscCostRows) {
+      const trimmedLabel = row.label.trim();
+      const amount = parseIntInput(row.amountStr);
+      if (!trimmedLabel && amount === 0) {
+        continue;
+      }
+      if (!trimmedLabel && amount > 0) {
+        setFormError("Isi nama biaya untuk setiap baris biaya pendukung.");
+        return;
+      }
+      if (amount > 0) {
+        preparedMiscCostItems.push({
+          label: trimmedLabel.slice(0, 60),
+          amount,
+        });
+      }
+    }
+    const preparedMiscCostTotal = preparedMiscCostItems.reduce(
+      (sum, item) => sum + item.amount,
+      0,
+    );
+
     setSaving(true);
     try {
       const res = await fetch("/api/orders", {
@@ -422,7 +529,8 @@ export function OrdersClient({
           sellingPrice: sellingNum,
           estimatedCogs: effectiveCogs,
           recipeId: selectedRecipeId,
-          miscCost: miscCostNum,
+          miscCost: preparedMiscCostTotal,
+          miscCostItems: preparedMiscCostItems,
           saveAsRecipe: saveAsRecipe && preparedMaterials.length > 0,
           materials: preparedMaterials,
           status,
@@ -675,6 +783,8 @@ export function OrdersClient({
             const meta = STATUS_META[order.status];
             const isBusy = busyOrderId === order.id;
             const hasUsages = order.usages.length > 0;
+            const hasMiscItems = order.miscCostItems.length > 0;
+            const hasBreakdown = hasUsages || hasMiscItems;
             const anyDeducted = order.usages.some((u) => u.stockDeducted);
             const isExpanded = expandedUsageOrderId === order.id;
 
@@ -737,8 +847,8 @@ export function OrdersClient({
                   </div>
                 </div>
 
-                {/* Expandable Stock Usage Pill */}
-                {hasUsages && (
+                {/* Expandable Stock & Supporting Cost Breakdown Pill */}
+                {hasBreakdown && (
                   <div className="mt-2.5">
                     <button
                       type="button"
@@ -746,19 +856,38 @@ export function OrdersClient({
                         setExpandedUsageOrderId(isExpanded ? null : order.id)
                       }
                       className={`inline-flex min-h-[32px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                        anyDeducted
+                        hasUsages && anyDeducted
                           ? "border-profit-text/20 bg-profit-bg/75 text-profit-text"
                           : "border-pale-pink bg-blush-canvas text-muted-plum"
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5 tabular-nums">
-                        {anyDeducted ? (
-                          <PackageCheck className="h-3.5 w-3.5" />
+                        {hasUsages ? (
+                          anyDeducted ? (
+                            <PackageCheck className="h-3.5 w-3.5" />
+                          ) : (
+                            <RotateCcw className="h-3.5 w-3.5" />
+                          )
                         ) : (
-                          <RotateCcw className="h-3.5 w-3.5" />
+                          <Sparkles className="h-3.5 w-3.5 text-burgundy" />
                         )}
-                        {order.usages.length} bahan ·{" "}
-                        {anyDeducted ? "Stok terpotong" : "Stok dikembalikan"}
+                        {hasUsages ? (
+                          <>
+                            {order.usages.length} bahan
+                            {hasMiscItems
+                              ? ` + ${order.miscCostItems.length} pendukung`
+                              : ""}{" "}
+                            ·{" "}
+                            {anyDeducted
+                              ? "Stok terpotong"
+                              : "Stok dikembalikan"}
+                          </>
+                        ) : (
+                          <>
+                            {order.miscCostItems.length} biaya pendukung ·
+                            Rincian HPP
+                          </>
+                        )}
                       </span>
                       <ChevronDown
                         className={`h-3.5 w-3.5 transition-transform duration-200 ${
@@ -791,14 +920,23 @@ export function OrdersClient({
                               </span>
                             </li>
                           ))}
-                          {order.miscCost > 0 && (
-                            <li className="flex items-center justify-between gap-2 border-t border-pale-pink/60 pt-1 text-muted-plum">
-                              <span>Biaya pendukung (lem/pita kecil)</span>
-                              <span className="font-semibold tabular-nums">
-                                {formatIDR(order.miscCost)}
+                          {order.miscCostItems.map((item, idx) => (
+                            <li
+                              key={`${item.label}-${idx}`}
+                              className={`flex items-center justify-between gap-2 text-muted-plum ${
+                                idx === 0 && hasUsages
+                                  ? "border-t border-pale-pink/60 pt-1"
+                                  : ""
+                              }`}
+                            >
+                              <span className="min-w-0 truncate">
+                                {item.label}
+                              </span>
+                              <span className="shrink-0 font-semibold tabular-nums">
+                                {formatIDR(item.amount)}
                               </span>
                             </li>
-                          )}
+                          ))}
                         </m.ul>
                       )}
                     </AnimatePresence>
@@ -953,17 +1091,19 @@ export function OrdersClient({
                       </div>
                     </div>
 
-                    {recipe.items.length > 0 && (
+                    {(recipe.items.length > 0 ||
+                      recipe.miscCostItems.length > 0) && (
                       <p className="mt-2 text-[11px] leading-relaxed text-muted-plum tabular-nums">
-                        {recipe.items
-                          .map(
+                        {[
+                          ...recipe.items.map(
                             (it) =>
                               `${formatQty(it.qtyUsed)} ${INVENTORY_UNIT_SHORT[it.unit]} ${it.name}`,
-                          )
-                          .join(" · ")}
-                        {recipe.miscCost > 0
-                          ? ` · +Pendukung ${formatIDR(recipe.miscCost)}`
-                          : ""}
+                          ),
+                          ...recipe.miscCostItems.map(
+                            (mItem) =>
+                              `${mItem.label} ${formatIDR(mItem.amount)}`,
+                          ),
+                        ].join(" · ")}
                       </p>
                     )}
                   </li>
@@ -996,7 +1136,7 @@ export function OrdersClient({
                     onClick={() => {
                       setSelectedRecipeId(null);
                       setMaterialLines([]);
-                      setMiscCostStr("");
+                      setMiscCostRows([]);
                       setCogsManuallyEdited(false);
                     }}
                     className="text-[11px] font-semibold text-muted-plum underline"
@@ -1296,56 +1436,95 @@ export function OrdersClient({
             )}
 
             <p className="text-[10.5px] leading-snug text-muted-plum">
-              Untuk lem tembak/pita, tinggal klik ¼ atau ½ — atau isi Biaya
-              Pendukung di bawah.
+              Untuk lem tembak/pita, tinggal klik ¼ atau ½ — atau catat rincian
+              Biaya Pendukung di bawah.
             </p>
 
-            {/* Biaya Bahan Pendukung (Lem/Selotip/Pita kecil) */}
-            <div className="border-t border-pale-pink/70 pt-2.5">
-              <div className="mb-1.5 flex items-center justify-between gap-2">
-                <label
-                  htmlFor="ord-misc-cost"
-                  className="text-[11px] font-semibold text-burgundy-dark"
-                >
-                  Biaya Pendukung (Lem / Selotip / Pita kecil)
-                </label>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  id="ord-misc-cost"
-                  type="text"
-                  inputMode="numeric"
-                  value={miscCostStr}
-                  onChange={(e) => {
-                    setMiscCostStr(e.target.value.replace(/[^\d]/g, ""));
-                    setCogsManuallyEdited(false);
-                  }}
-                  placeholder="0"
-                  className="h-9 w-24 shrink-0 rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold"
-                />
-                <div className="flex flex-1 flex-wrap gap-1">
-                  {MISC_COST_CHIPS.map((amt) => {
-                    const active = miscCostNum === amt;
-                    return (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => {
-                          setMiscCostStr(active ? "" : String(amt));
-                          setCogsManuallyEdited(false);
-                        }}
-                        className={`min-h-[34px] flex-1 rounded-xl border px-2 text-[11px] font-semibold tabular-nums transition-colors ${
-                          active
-                            ? "border-burgundy bg-piggy-pink/65 text-burgundy"
-                            : "border-pale-pink bg-card-white text-muted-plum"
-                        }`}
-                      >
-                        {formatIDR(amt)}
-                      </button>
-                    );
-                  })}
+            {/* Multi-Item Biaya Pendukung / HPP Manual */}
+            <div className="space-y-2 border-t border-pale-pink/70 pt-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-semibold text-burgundy-dark">
+                    Biaya Pendukung / HPP Manual
+                  </span>
+                  {miscCostTotal > 0 && (
+                    <span className="text-[10.5px] font-semibold text-burgundy tabular-nums">
+                      Total Pendukung: {formatIDR(miscCostTotal)}
+                    </span>
+                  )}
                 </div>
+                <button
+                  type="button"
+                  onClick={handleAddMiscCostRow}
+                  className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-full border border-rose-gold/45 bg-card-white px-2.5 text-[11px] font-semibold text-burgundy active:scale-95"
+                >
+                  <Plus className="h-3 w-3" strokeWidth={2.3} />
+                  Tambah Biaya
+                </button>
               </div>
+
+              {/* 1-Tap Quick-Add Labeled Chips */}
+              <div className="scrollbar-rose flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {QUICK_MISC_CHIPS.map((chip) => (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    onClick={() =>
+                      handleQuickAddMiscChip(chip.label, chip.amount)
+                    }
+                    className="min-h-[30px] shrink-0 rounded-full border border-pale-pink bg-card-white px-2.5 text-[10.5px] font-semibold text-burgundy-dark tabular-nums transition-colors active:border-burgundy active:bg-piggy-pink/55"
+                  >
+                    {chip.chipLabel}
+                  </button>
+                ))}
+              </div>
+
+              {/* Dynamic Labeled Manual Cost Rows */}
+              {miscCostRows.length > 0 && (
+                <div className="space-y-1.5">
+                  {miscCostRows.map((row, idx) => (
+                    <div
+                      key={row.key}
+                      className="flex items-center gap-1.5 rounded-xl border border-pale-pink/80 bg-card-white p-1.5"
+                    >
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={row.label}
+                        onChange={(e) =>
+                          handleUpdateMiscCostRow(row.key, {
+                            label: e.target.value,
+                          })
+                        }
+                        aria-label={`Nama biaya pendukung ${idx + 1}`}
+                        placeholder="Lem tembak / Boneka / Kartu"
+                        className="h-9 min-w-0 flex-1 rounded-lg border border-pale-pink/70 bg-blush-canvas/70 px-2.5 text-xs text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={row.amountStr}
+                        onChange={(e) =>
+                          handleUpdateMiscCostRow(row.key, {
+                            amountStr: e.target.value.replace(/[^\d]/g, ""),
+                          })
+                        }
+                        aria-label={`Nominal biaya pendukung ${idx + 1}`}
+                        placeholder="Rp"
+                        className="h-9 w-24 shrink-0 rounded-lg border border-pale-pink/70 bg-blush-canvas/70 px-2.5 text-right text-xs font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMiscCostRow(row.key)}
+                        aria-label={`Hapus biaya ${row.label || idx + 1}`}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-danger-text/80 hover:bg-danger-bg"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Save as Recipe toggle */}
@@ -1368,16 +1547,16 @@ export function OrdersClient({
             )}
           </div>
 
-          {/* Estimasi HPP (Auto-Synced or Manual Override) */}
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* Estimasi HPP (Auto-Synced or Manual Override) & Catatan — spacious mobile stacking */}
+          <div className="space-y-3">
             <div>
               <label
                 htmlFor="ord-cogs"
-                className="mb-1 flex items-center justify-between text-xs font-semibold text-burgundy-dark"
+                className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-burgundy-dark"
               >
                 <span>Estimasi HPP (Rp)</span>
                 {hasAutoCogsSource && !cogsManuallyEdited && (
-                  <span className="text-[10px] font-medium text-profit-text">
+                  <span className="rounded-full bg-profit-bg px-2 py-0.5 text-[10px] font-semibold text-profit-text">
                     Otomatis
                   </span>
                 )}
@@ -1403,7 +1582,7 @@ export function OrdersClient({
             <div>
               <label
                 htmlFor="ord-notes"
-                className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                className="mb-1.5 block text-xs font-semibold text-burgundy-dark"
               >
                 Catatan (Opsional)
               </label>

@@ -1,9 +1,10 @@
 "use client";
 
 import { m } from "framer-motion";
-import { Pencil, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, Pencil, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatCompactIDR } from "@/lib/format";
+import { formatIDR } from "@/lib/format";
 import { BotanicalDivider, BotanicalHeroWatermark } from "./BotanicalMarks";
 import {
   BudgetManagerSheet,
@@ -20,6 +21,7 @@ type PersonalHeroCardProps = {
   initialBudgetName: string;
   initialAmount: number;
   totalSpent: number;
+  totalOmzet: number;
 };
 
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
@@ -37,6 +39,7 @@ export function PersonalHeroCard({
   initialBudgetName,
   initialAmount,
   totalSpent,
+  totalOmzet,
 }: PersonalHeroCardProps) {
   const [profile, setProfile] = useState<HeroProfile>(initialProfile);
   const [budget, setBudget] = useState({
@@ -236,54 +239,61 @@ export function PersonalHeroCard({
             </div>
           </div>
 
-          {/* Primary Metric Row: Sisa Modal (SpringNumber) + Tactile Satin CTA */}
+          {/* Primary Metric Row: Total Omzet (SpringNumber) + Contextual Lihat Order Link Pill */}
           <div className="relative z-10 mt-3.5 flex items-end justify-between gap-3 border-t border-pale-pink/15 pt-3">
             <div className="min-w-0">
               <p className="text-[11px] font-medium text-pale-pink/75">
-                Sisa Modal
+                Total Omzet
               </p>
-              <p
-                className={`mt-1 text-[31px] font-bold leading-none tracking-tight ${
-                  remainingBudget < 0 ? "text-[#FFB3C1]" : "text-blush-canvas"
-                }`}
-              >
-                <SpringNumber value={remainingBudget} />
+              <p className="mt-1 text-[31px] font-bold leading-none tracking-tight text-blush-canvas tabular-nums">
+                <SpringNumber value={totalOmzet} />
               </p>
             </div>
 
-            <m.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              transition={SPRING_TAP}
-              onClick={() => setBudgetSheetOpen(true)}
-              className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-burgundy-dark"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2.2} />
-              Atur Modal
-            </m.button>
+            <m.div whileTap={{ scale: 0.95 }} transition={SPRING_TAP}>
+              <Link
+                href="/orders"
+                className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-burgundy-dark"
+              >
+                Lihat Order
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.3} />
+              </Link>
+            </m.div>
           </div>
 
-          {/* Clean Frosted Status Strip (zero face overlap, zero duplicate Total Belanja) */}
-          <div className="relative z-10 mt-3 flex items-center justify-between gap-2 rounded-2xl border border-pale-pink/15 bg-blush-canvas/[0.07] px-3.5 py-2 backdrop-blur-sm">
-            <div className="flex items-center gap-2">
+          {/* Tappable Frosted Modal-Budget Status Strip (1-tap access to Atur Modal) */}
+          <m.button
+            type="button"
+            whileTap={{ scale: 0.985 }}
+            transition={SPRING_TAP}
+            onClick={() => setBudgetSheetOpen(true)}
+            className="relative z-10 mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border border-pale-pink/18 bg-blush-canvas/[0.08] px-3.5 py-2 text-left backdrop-blur-sm transition-colors active:bg-blush-canvas/[0.14]"
+          >
+            <div className="flex min-w-0 items-center gap-2">
               <span
-                className={`h-2 w-2 rounded-full ${
+                className={`h-2 w-2 shrink-0 rounded-full ${
                   isBudgetLow
                     ? "bg-[#FF94A8] shadow-[0_0_8px_rgba(255,148,168,0.85)]"
                     : "bg-[#8DE0B4] shadow-[0_0_8px_rgba(141,224,180,0.75)]"
                 }`}
               />
-              <span className="text-xs font-semibold text-blush-canvas tabular-nums">
-                {usagePercent}% terpakai
+              <span className="truncate text-xs text-pale-pink/85 tabular-nums">
+                Sisa Modal{" "}
+                <strong
+                  className={`font-semibold ${
+                    remainingBudget < 0 ? "text-[#FFB3C1]" : "text-blush-canvas"
+                  }`}
+                >
+                  {formatIDR(remainingBudget)}
+                </strong>{" "}
+                <span className="text-pale-pink/65">({usagePercent}%)</span>
               </span>
             </div>
-            <div className="text-right text-xs text-pale-pink/80 tabular-nums">
-              <span className="text-pale-pink/60">Modal </span>
-              <span className="font-semibold text-blush-canvas">
-                {formatCompactIDR(budget.initialAmount)}
-              </span>
-            </div>
-          </div>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-piggy-pink">
+              Atur Modal
+              <SlidersHorizontal className="h-3 w-3" strokeWidth={2.2} />
+            </span>
+          </m.button>
 
           {/* Editorial Italic Quote Footer */}
           {profile.quoteText && (

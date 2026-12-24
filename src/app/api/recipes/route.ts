@@ -15,6 +15,19 @@ const recipeItemSchema = z.object({
     .max(100_000, "Jumlah pakai terlalu besar."),
 });
 
+const miscCostItemSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, "Nama biaya pendukung wajib diisi.")
+    .max(60, "Nama biaya maksimal 60 karakter."),
+  amount: z
+    .number()
+    .int("Nominal biaya harus bilangan bulat.")
+    .min(0, "Nominal biaya tidak boleh negatif.")
+    .max(100_000_000, "Nominal biaya terlalu besar."),
+});
+
 const createRecipeSchema = z.object({
   name: z
     .string()
@@ -33,6 +46,10 @@ const createRecipeSchema = z.object({
     .min(0, "Biaya pendukung tidak boleh negatif.")
     .max(500_000_000)
     .default(0),
+  miscCostItems: z
+    .array(miscCostItemSchema)
+    .max(20, "Maksimal 20 item biaya pendukung.")
+    .optional(),
   notes: z
     .string()
     .trim()
@@ -85,6 +102,7 @@ export async function POST(request: NextRequest) {
       name: parsed.data.name,
       defaultSellingPrice: parsed.data.defaultSellingPrice,
       miscCost: parsed.data.miscCost,
+      miscCostItems: parsed.data.miscCostItems,
       notes: parsed.data.notes ?? null,
       items: parsed.data.items,
     });

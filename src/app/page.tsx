@@ -1,4 +1,4 @@
-import { asc, desc, eq, sql } from "drizzle-orm";
+import { asc, desc, eq, ne, sql } from "drizzle-orm";
 import Image from "next/image";
 import { AppShell } from "@/components/AppShell";
 import { DashboardBento } from "@/components/DashboardBento";
@@ -18,7 +18,7 @@ export default async function DashboardPage() {
 
   await syncInventoryFromReceiptsIfEmpty();
 
-  const [profile, activeBudgetRows, doneOrders, stockPreview] =
+  const [profile, activeBudgetRows, activeOrders, stockPreview] =
     await Promise.all([
       getOrCreateProfile(),
       db
@@ -31,9 +31,10 @@ export default async function DashboardPage() {
         .select({
           sellingPrice: orders.sellingPrice,
           estimatedCogs: orders.estimatedCogs,
+          status: orders.status,
         })
         .from(orders)
-        .where(eq(orders.status, "done")),
+        .where(ne(orders.status, "cancelled")),
       db
         .select({
           id: inventoryItems.id,
@@ -89,6 +90,11 @@ export default async function DashboardPage() {
     totalAmount: r.totalAmount,
   }));
 
+  const totalOmzet = activeOrders.reduce(
+    (sum, order) => sum + order.sellingPrice,
+    0,
+  );
+  const doneOrders = activeOrders.filter((order) => order.status === "done");
   const orderNetProfit = doneOrders.reduce(
     (sum, order) => sum + (order.sellingPrice - order.estimatedCogs),
     0,
@@ -140,6 +146,7 @@ export default async function DashboardPage() {
             initialBudgetName={budget?.name ?? "Modal Awal"}
             initialAmount={initialAmount}
             totalSpent={totalSpent}
+            totalOmzet={totalOmzet}
           />
         }
       />

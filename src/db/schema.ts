@@ -2,11 +2,17 @@ import {
   boolean,
   doublePrecision,
   integer,
+  jsonb,
   pgTable,
   serial,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
+
+export type MiscCostItem = {
+  label: string;
+  amount: number;
+};
 
 export const budgets = pgTable("budgets", {
   id: serial("id").primaryKey(),
@@ -80,6 +86,10 @@ export const bouquetRecipes = pgTable("bouquet_recipes", {
   name: text("name").notNull().unique(),
   defaultSellingPrice: integer("default_selling_price").notNull().default(0),
   miscCost: integer("misc_cost").notNull().default(0),
+  miscCostItems: jsonb("misc_cost_items")
+    .$type<MiscCostItem[]>()
+    .notNull()
+    .default([]),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -107,6 +117,10 @@ export const orders = pgTable("orders", {
     onDelete: "set null",
   }),
   miscCost: integer("misc_cost").notNull().default(0),
+  miscCostItems: jsonb("misc_cost_items")
+    .$type<MiscCostItem[]>()
+    .notNull()
+    .default([]),
   status: text("status", {
     enum: ["pending", "done", "cancelled"],
   })

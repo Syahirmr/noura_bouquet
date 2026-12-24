@@ -5,8 +5,22 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { inventoryItems, orderMaterialUsages, orders } from "@/db/schema";
 import { roundQty } from "@/lib/inventory";
+import { resolveMiscCostForWrite } from "@/lib/recipes";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+const miscCostItemSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, "Nama biaya pendukung wajib diisi.")
+    .max(60, "Nama biaya maksimal 60 karakter."),
+  amount: z
+    .number()
+    .int("Nominal biaya harus bilangan bulat.")
+    .min(0, "Nominal biaya tidak boleh negatif.")
+    .max(100_000_000, "Nominal biaya terlalu besar."),
+});
 
 const patchOrderSchema = z
   .object({
@@ -38,6 +52,16 @@ const patchOrderSchema = z
       .min(0, "Estimasi HPP tidak boleh negatif.")
       .max(500_000_000, "Estimasi HPP terlalu besar.")
       .optional(),
+    miscCost: z
+      .number()
+      .int("Biaya pendukung harus bilangan bulat.")
+      .min(0, "Biaya pendukung tidak boleh negatif.")
+      .max(500_000_000, "Biaya pendukung terlalu besar.")
+      .optional(),
+    miscCostItems: z
+      .array(miscCostItemSchema)
+      .max(20, "Maksimal 20 item biaya pendukung.")
+      .optional(),
     status: z.enum(["pending", "done", "cancelled"]).optional(),
     notes: z
       .string()
@@ -53,6 +77,8 @@ const patchOrderSchema = z
       data.bouquetName !== undefined ||
       data.sellingPrice !== undefined ||
       data.estimatedCogs !== undefined ||
+      data.miscCost !== undefined ||
+      data.miscCostItems !== undefined ||
       data.status !== undefined ||
       data.notes !== undefined,
     { message: "Tidak ada perubahan yang dikirim." },
@@ -191,6 +217,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
   if (parsed.data.estimatedCogs !== undefined) {
     updates.estimatedCogs = parsed.data.estimatedCogs;
+  }
+  if (
+    parsed.data.miscCostItems !== undefined ||
+    parsed.data.miscCost !== undefined
+  ) {
+    const resolved = resolveMiscCostForWrite(
+      parsed.data.miscCostItems,
+      parsed.data.miscCost,
+    );
+    updates.miscCost = resolved.miscCost;
+    updates.miscCostItems = resolved.miscCostItems;
   }
   if (parsed.data.status !== undefined) {
     updates.status = parsed.data.status;
