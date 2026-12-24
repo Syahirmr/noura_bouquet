@@ -1,10 +1,17 @@
-import { desc } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { inventoryItems } from "@/db/schema";
-import { roundQty, syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
+import { getTodayWibDate } from "@/lib/fifo";
+import {
+  addInventoryBatch,
+  getInventoryWithBatches,
+  getSingleInventoryItemWithBatches,
+  roundQty,
+} from "@/lib/inventory";
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 const createInventorySchema = z.object({
   name: z
@@ -45,6 +52,10 @@ const createInventorySchema = z.object({
     .min(0, "Harga satuan tidak boleh negatif.")
     .max(500_000_000, "Harga satuan terlalu besar.")
     .optional(),
+  purchasedDate: z
+    .string()
+    .regex(ISO_DATE_REGEX, "Format tanggal beli harus YYYY-MM-DD.")
+    .optional(),
   notes: z
     .string()
     .trim()
@@ -55,13 +66,7 @@ const createInventorySchema = z.object({
 
 export async function GET() {
   try {
-    await syncInventoryFromReceiptsIfEmpty();
-    const db = getDb();
-    const items = await db
-      .select()
-      .from(inventoryItems)
-      .orderBy(desc(inventoryItems.updatedAt), desc(inventoryItems.id));
-
+    const items = await getInventoryWithBatches();
     return NextResponse.json({ items });
   } catch (err) {
     console.error("GET /api/inventory failed:", err);
@@ -103,6 +108,7 @@ export async function POST(request: NextRequest) {
       : stockQty > 0
         ? Math.round(input.lastPurchaseTotal / stockQty)
         : 0;
+  const purchasedDate = input.purchasedDate || getTodayWibDate();
 
   try {
     const db = getDb();
@@ -121,11 +127,24 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
+    if (stockQty > 0) {
+      await addInventoryBatch({
+        inventoryItemId: created.id,
+        purchasedDate,
+        qty: stockQty,
+        unitPrice: computedUnitPrice,
+        totalCost: input.lastPurchaseTotal,
+        source: "manual",
+      });
+    }
+
+    const enriched = await getSingleInventoryItemWithBatches(created.id);
+
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
 
-    return NextResponse.json({ item: created }, { status: 201 });
+    return NextResponse.json({ item: enriched ?? created }, { status: 201 });
   } catch (err) {
     console.error("POST /api/inventory failed:", err);
     return NextResponse.json(

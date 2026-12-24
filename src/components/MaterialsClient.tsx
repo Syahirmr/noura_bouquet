@@ -3,9 +3,11 @@
 import { m } from "framer-motion";
 import {
   AlertTriangle,
+  Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
+  Layers,
   Loader2,
   Package,
   Pencil,
@@ -17,6 +19,11 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import {
+  formatShortIndoDate,
+  sortBatchesFifo,
+  type InventoryBatchDTO,
+} from "@/lib/fifo";
 import { formatIDR } from "@/lib/format";
 import {
   formatCategoryFallbackLabel,
@@ -50,14 +57,16 @@ export type InventoryItemDTO = {
   notes: string | null;
   createdAt: string;
   updatedAt: string;
+  batches: InventoryBatchDTO[];
+  oldestBatchDate: string | null;
 };
 
 type CategoryFilter = "all" | string;
-type StatusFilterMode = "all" | "low" | "newest" | "most";
+type StatusFilterMode = "fifo" | "low" | "newest" | "most";
 type PageSizeOption = 10 | 20 | 50 | "all";
 
 const STATUS_MODES: { id: StatusFilterMode; label: string }[] = [
-  { id: "all", label: "Semua" },
+  { id: "fifo", label: "Terlama (FIFO)" },
   { id: "low", label: "Habis / Menipis" },
   { id: "newest", label: "Baru Ditambah" },
   { id: "most", label: "Terbanyak" },
@@ -101,14 +110,19 @@ function sanitizeDecimalTyping(raw: string): string {
 type MaterialsClientProps = {
   items: InventoryItemDTO[];
   categories: InventoryCategoryDTO[];
+  todayWib: string;
 };
 
-export function MaterialsClient({ items, categories }: MaterialsClientProps) {
+export function MaterialsClient({
+  items,
+  categories,
+  todayWib,
+}: MaterialsClientProps) {
   const router = useRouter();
 
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
-  const [statusMode, setStatusMode] = useState<StatusFilterMode>("all");
+  const [statusMode, setStatusMode] = useState<StatusFilterMode>("fifo");
 
   // Pagination state (SSR-safe default 10; localStorage restored strictly inside useEffect)
   const [pageSize, setPageSize] = useState<PageSizeOption>(10);
@@ -184,6 +198,7 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
   const [cTotalStr, setCTotalStr] = useState("");
   const [cUnitPriceStr, setCUnitPriceStr] = useState("");
   const [cUnitPriceManual, setCUnitPriceManual] = useState(false);
+  const [cPurchasedDate, setCPurchasedDate] = useState(todayWib);
   const [cNotes, setCNotes] = useState("");
   const [cSaving, setCSaving] = useState(false);
   const [cError, setCError] = useState<string | null>(null);
@@ -198,6 +213,9 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
   const [eTotalStr, setETotalStr] = useState("0");
   const [eUnitPriceStr, setEUnitPriceStr] = useState("0");
   const [eNotes, setENotes] = useState("");
+  const [editingBatchId, setEditingBatchId] = useState<number | null>(null);
+  const [batchDateDraft, setBatchDateDraft] = useState("");
+  const [batchSavingId, setBatchSavingId] = useState<number | null>(null);
   const [eSaving, setESaving] = useState(false);
   const [eAdjusting, setEAdjusting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -215,6 +233,7 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
     setCTotalStr("");
     setCUnitPriceStr("");
     setCUnitPriceManual(false);
+    setCPurchasedDate(todayWib);
     setCNotes("");
     setCError(null);
   };
@@ -229,6 +248,8 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
     setETotalStr(String(item.lastPurchaseTotal));
     setEUnitPriceStr(String(item.unitPrice));
     setENotes(item.notes ?? "");
+    setEditingBatchId(null);
+    setBatchDateDraft("");
     setConfirmDelete(false);
     setEError(null);
   };
@@ -283,7 +304,19 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
       return [...list].sort((a, b) => a.stockQty - b.stockQty);
     }
 
-    return list;
+    // Default FIFO mode: stockQty > 0 sorted by oldestBatchDate ASC, empty items at bottom
+    return [...list].sort((a, b) => {
+      const aHasStock = a.stockQty > 0 ? 0 : 1;
+      const bHasStock = b.stockQty > 0 ? 0 : 1;
+      if (aHasStock !== bHasStock) return aHasStock - bHasStock;
+
+      const aDate = a.oldestBatchDate ?? "9999-99-99";
+      const bDate = b.oldestBatchDate ?? "9999-99-99";
+      const dateCmp = aDate.localeCompare(bDate);
+      if (dateCmp !== 0) return dateCmp;
+
+      return a.name.localeCompare(b.name, "id");
+    });
   }, [items, query, categoryFilter, statusMode, categoryLabelMap]);
 
   const totalFiltered = filteredItems.length;
@@ -355,6 +388,7 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
           minStock: parseDecimalInput(cMinStockStr),
           lastPurchaseTotal: cTotalNum,
           unitPrice: cEffectiveUnitPrice,
+          purchasedDate: cPurchasedDate || todayWib,
           notes: cNotes.trim() || null,
         }),
       });
@@ -401,11 +435,49 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
 
       setEditingItem(data.item);
       setEStockStr(String(roundQty(data.item.stockQty)));
+      setEUnitPriceStr(String(data.item.unitPrice));
       router.refresh();
     } catch {
       setEError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
       setEAdjusting(false);
+    }
+  };
+
+  const handleSaveBatchDate = async (batchId: number) => {
+    if (!editingItem || !batchDateDraft) return;
+    setBatchSavingId(batchId);
+    setEError(null);
+    try {
+      const res = await fetch(`/api/inventory/${editingItem.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          updateBatch: {
+            batchId,
+            purchasedDate: batchDateDraft,
+          },
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        item?: InventoryItemDTO;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.item) {
+        setEError(data?.error ?? "Gagal mengubah tanggal kloter.");
+        return;
+      }
+
+      setEditingItem(data.item);
+      setEUnitPriceStr(String(data.item.unitPrice));
+      setEditingBatchId(null);
+      setBatchDateDraft("");
+      router.refresh();
+    } catch {
+      setEError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setBatchSavingId(null);
     }
   };
 
@@ -758,15 +830,18 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
               const isEmpty = item.stockQty <= 0;
               const isLow = !isEmpty && item.stockQty <= item.minStock;
               const unitShort = INVENTORY_UNIT_SHORT[item.unit];
+              const activeBatchCount = item.batches.filter(
+                (b) => b.remainingQty > 0,
+              ).length;
 
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => openEditModal(item)}
-                  className="grid min-h-[58px] w-full grid-cols-[minmax(0,1.55fr)_0.75fr_0.95fr_0.9fr] items-center gap-1.5 px-3.5 py-2.5 text-left transition-colors active:bg-pale-pink/35"
+                  className="grid min-h-[60px] w-full grid-cols-[minmax(0,1.55fr)_0.75fr_0.95fr_0.9fr] items-center gap-1.5 px-3.5 py-2.5 text-left transition-colors active:bg-pale-pink/35"
                 >
-                  {/* Col 1: Bahan + dynamic category label + alert badge */}
+                  {/* Col 1: Bahan + dynamic category label + oldest FIFO batch cue + alert badge */}
                   <div className="min-w-0 pr-1">
                     <p className="truncate text-xs font-semibold text-burgundy-dark">
                       {item.name}
@@ -775,6 +850,16 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
                       <span className="rounded-full bg-blush-canvas px-1.5 py-0.5 text-[9.5px] font-medium text-muted-plum">
                         {getCategoryLabel(item.category)}
                       </span>
+                      {item.oldestBatchDate && !isEmpty && (
+                        <span className="rounded-full bg-pale-pink/55 px-1.5 py-0.5 text-[9.5px] font-medium text-burgundy/85 tabular-nums">
+                          Sejak {formatShortIndoDate(item.oldestBatchDate)}
+                        </span>
+                      )}
+                      {activeBatchCount > 1 && (
+                        <span className="rounded-full border border-rose-gold/35 bg-card-white px-1.5 py-0.5 text-[9px] font-semibold text-burgundy tabular-nums">
+                          {activeBatchCount} kloter
+                        </span>
+                      )}
                       {isEmpty ? (
                         <span className="rounded-full bg-danger-bg px-1.5 py-0.5 text-[9.5px] font-semibold text-danger-text">
                           Habis
@@ -1085,7 +1170,129 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
                   );
                 })}
               </div>
+
+              <p className="mt-2 text-[10.5px] text-muted-plum">
+                Pengurangan otomatis memotong kloter paling lama.
+              </p>
             </div>
+
+            {/* Active FIFO Batches Section */}
+            {(() => {
+              const activeBatches = sortBatchesFifo(editingItem.batches).filter(
+                (b) => b.remainingQty > 0,
+              );
+              const unitShort = INVENTORY_UNIT_SHORT[editingItem.unit];
+              if (activeBatches.length === 0) return null;
+
+              return (
+                <div className="rounded-2xl border border-pale-pink/90 bg-card-white p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-burgundy-dark">
+                      <Layers className="h-3.5 w-3.5 text-burgundy" />
+                      Kloter Aktif (FIFO)
+                    </span>
+                    <span className="text-[10.5px] font-medium text-muted-plum tabular-nums">
+                      {activeBatches.length} kloter
+                    </span>
+                  </div>
+
+                  <ul className="space-y-1.5">
+                    {activeBatches.map((batch, idx) => {
+                      const isEditingThis = editingBatchId === batch.id;
+                      const isSavingThis = batchSavingId === batch.id;
+                      return (
+                        <li
+                          key={batch.id}
+                          className="rounded-xl border border-pale-pink/75 bg-blush-canvas/65 px-2.5 py-2 text-[11px]"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1 tabular-nums">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                    idx === 0
+                                      ? "bg-burgundy text-blush-canvas"
+                                      : "bg-pale-pink/75 text-burgundy-dark"
+                                  }`}
+                                >
+                                  #{idx + 1}
+                                  {idx === 0 ? " Terlama" : ""}
+                                </span>
+                                <span className="font-semibold text-burgundy-dark">
+                                  {formatShortIndoDate(batch.purchasedDate)}
+                                </span>
+                                <span className="text-muted-plum">·</span>
+                                <span className="font-semibold text-burgundy-dark">
+                                  Sisa {formatQty(batch.remainingQty)}{" "}
+                                  {unitShort}
+                                </span>
+                                <span className="text-muted-plum">·</span>
+                                <span className="font-bold text-burgundy">
+                                  @{formatIDR(batch.unitPrice)}
+                                </span>
+                              </div>
+                            </div>
+
+                            {!isEditingThis && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingBatchId(batch.id);
+                                  setBatchDateDraft(batch.purchasedDate);
+                                }}
+                                aria-label={`Ubah tanggal kloter ${idx + 1}`}
+                                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-pale-pink bg-card-white px-2 text-[10px] font-semibold text-burgundy"
+                              >
+                                <Calendar className="h-3 w-3" />
+                                Tgl
+                              </button>
+                            )}
+                          </div>
+
+                          {isEditingThis && (
+                            <div className="mt-2 flex items-center gap-1.5">
+                              <input
+                                type="date"
+                                value={batchDateDraft}
+                                onChange={(e) =>
+                                  setBatchDateDraft(e.target.value)
+                                }
+                                className="h-8 flex-1 rounded-lg border border-rose-gold bg-card-white px-2 text-xs font-medium text-burgundy-dark outline-none"
+                              />
+                              <button
+                                type="button"
+                                disabled={isSavingThis}
+                                onClick={() => void handleSaveBatchDate(batch.id)}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-burgundy text-blush-canvas disabled:opacity-50"
+                                aria-label="Simpan tanggal kloter"
+                              >
+                                {isSavingThis ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isSavingThis}
+                                onClick={() => {
+                                  setEditingBatchId(null);
+                                  setBatchDateDraft("");
+                                }}
+                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-pale-pink bg-card-white text-muted-plum"
+                                aria-label="Batal ubah tanggal kloter"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })()}
 
             <form onSubmit={handleEditSubmit} className="space-y-3.5">
               <div>
@@ -1499,6 +1706,27 @@ export function MaterialsClient({ items, categories }: MaterialsClientProps) {
                 className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
               />
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="add-inv-date"
+              className="mb-1 block text-xs font-semibold text-burgundy-dark"
+            >
+              Tanggal Beli
+            </label>
+            <input
+              id="add-inv-date"
+              type="date"
+              required
+              value={cPurchasedDate}
+              onChange={(e) => setCPurchasedDate(e.target.value)}
+              className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-xs font-medium text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+            />
+            <p className="mt-1 text-[10.5px] leading-snug text-muted-plum">
+              Ubah ke tanggal lama jika mencatat stok sisa sebelumnya (untuk
+              urutan FIFO).
+            </p>
           </div>
 
           <div>

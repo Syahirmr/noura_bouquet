@@ -1,4 +1,3 @@
-import { desc } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { LogoutButton } from "@/components/LogoutButton";
 import {
@@ -6,25 +5,15 @@ import {
   type InventoryCategoryDTO,
   type InventoryItemDTO,
 } from "@/components/MaterialsClient";
-import { getDb } from "@/db";
-import { inventoryItems } from "@/db/schema";
-import {
-  getOrSeedCategories,
-  syncInventoryFromReceiptsIfEmpty,
-} from "@/lib/inventory";
+import { getTodayWibDate } from "@/lib/fifo";
+import { getInventoryWithBatches, getOrSeedCategories } from "@/lib/inventory";
 
 export const dynamic = "force-dynamic";
 
 export default async function MaterialsPage() {
-  await syncInventoryFromReceiptsIfEmpty();
-
-  const db = getDb();
   const [categoryRows, itemRows] = await Promise.all([
     getOrSeedCategories(),
-    db
-      .select()
-      .from(inventoryItems)
-      .orderBy(desc(inventoryItems.updatedAt), desc(inventoryItems.id)),
+    getInventoryWithBatches(),
   ]);
 
   const categories: InventoryCategoryDTO[] = categoryRows.map((c) => ({
@@ -46,7 +35,11 @@ export default async function MaterialsPage() {
     notes: row.notes,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    batches: row.batches,
+    oldestBatchDate: row.oldestBatchDate,
   }));
+
+  const todayWib = getTodayWibDate();
 
   return (
     <AppShell>
@@ -56,13 +49,17 @@ export default async function MaterialsPage() {
             Stok Bahan
           </h1>
           <p className="text-xs text-muted-plum">
-            Inventori studio &amp; harga satuan bahan
+            Inventori studio, urutan kloter FIFO, &amp; harga satuan
           </p>
         </div>
         <LogoutButton />
       </header>
 
-      <MaterialsClient items={items} categories={categories} />
+      <MaterialsClient
+        items={items}
+        categories={categories}
+        todayWib={todayWib}
+      />
     </AppShell>
   );
 }

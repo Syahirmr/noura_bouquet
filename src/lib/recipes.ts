@@ -3,11 +3,18 @@ import { getDb } from "@/db";
 import {
   bouquetRecipeItems,
   bouquetRecipes,
+  inventoryBatches,
   inventoryItems,
   type BouquetRecipe,
   type MiscCostItem,
 } from "@/db/schema";
-import { roundQty, type InventoryUnit } from "./inventory";
+import { simulateFifoCost, type InventoryBatchDTO } from "./fifo";
+import {
+  ensureInventoryBatchesBackfilled,
+  roundQty,
+  toBatchDTO,
+  type InventoryUnit,
+} from "./inventory";
 
 export function normalizeMiscCostForRead(
   items: MiscCostItem[] | null | undefined,
@@ -92,9 +99,11 @@ export type RecipeWithLiveCogsDTO = {
 export async function getRecipesWithLiveCogs(): Promise<
   RecipeWithLiveCogsDTO[]
 > {
+  await ensureInventoryBatchesBackfilled();
+
   const db = getDb();
 
-  const [recipes, joinedItems] = await Promise.all([
+  const [recipes, joinedItems, allBatches] = await Promise.all([
     db
       .select()
       .from(bouquetRecipes)
@@ -116,7 +125,22 @@ export async function getRecipesWithLiveCogs(): Promise<
         eq(bouquetRecipeItems.inventoryItemId, inventoryItems.id),
       )
       .orderBy(asc(bouquetRecipeItems.id)),
+    db
+      .select()
+      .from(inventoryBatches)
+      .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id)),
   ]);
+
+  const batchesByItem = new Map<number, InventoryBatchDTO[]>();
+  for (const b of allBatches) {
+    const dto = toBatchDTO(b);
+    const list = batchesByItem.get(b.inventoryItemId);
+    if (list) {
+      list.push(dto);
+    } else {
+      batchesByItem.set(b.inventoryItemId, [dto]);
+    }
+  }
 
   const itemsByRecipe = new Map<number, RecipeItemWithInventoryDTO[]>();
   for (const row of joinedItems) {
@@ -139,10 +163,11 @@ export async function getRecipesWithLiveCogs(): Promise<
 
   return recipes.map((recipe) => {
     const items = itemsByRecipe.get(recipe.id) ?? [];
-    const materialsCogs = items.reduce(
-      (sum, item) => sum + Math.round(item.qtyUsed * item.unitPrice),
-      0,
-    );
+    const materialsCogs = items.reduce((sum, item) => {
+      const itemBatches = batchesByItem.get(item.inventoryItemId) ?? [];
+      const sim = simulateFifoCost(itemBatches, item.qtyUsed, item.unitPrice);
+      return sum + sim.totalCogs;
+    }, 0);
     const resolvedMiscItems = normalizeMiscCostForRead(
       recipe.miscCostItems,
       recipe.miscCost,

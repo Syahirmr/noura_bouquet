@@ -8,8 +8,9 @@ import {
   type OrderUsageDTO,
 } from "@/components/OrdersClient";
 import { getDb } from "@/db";
-import { inventoryItems, orderMaterialUsages, orders } from "@/db/schema";
-import { roundQty, syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
+import { orderMaterialUsages, orders } from "@/db/schema";
+import { getTodayWibDate } from "@/lib/fifo";
+import { getInventoryWithBatches, roundQty } from "@/lib/inventory";
 import {
   getRecipesWithLiveCogs,
   normalizeMiscCostForRead,
@@ -18,10 +19,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
-  await syncInventoryFromReceiptsIfEmpty();
-
   const db = getDb();
-  const [allOrders, allUsages, allInventory, savedRecipes] = await Promise.all([
+  const [allInventory, allOrders, allUsages, savedRecipes] = await Promise.all([
+    getInventoryWithBatches(),
     db
       .select()
       .from(orders)
@@ -30,10 +30,6 @@ export default async function OrdersPage() {
       .select()
       .from(orderMaterialUsages)
       .orderBy(asc(orderMaterialUsages.id)),
-    db
-      .select()
-      .from(inventoryItems)
-      .orderBy(asc(inventoryItems.name), asc(inventoryItems.id)),
     getRecipesWithLiveCogs(),
   ]);
 
@@ -42,6 +38,8 @@ export default async function OrdersPage() {
     const dto: OrderUsageDTO = {
       id: usage.id,
       inventoryItemId: usage.inventoryItemId,
+      batchId: usage.batchId,
+      batchDateSnapshot: usage.batchDateSnapshot,
       materialName: usage.materialName,
       unit: usage.unit,
       qtyUsed: roundQty(usage.qtyUsed),
@@ -77,7 +75,11 @@ export default async function OrdersPage() {
     unit: inv.unit,
     stockQty: roundQty(inv.stockQty),
     unitPrice: inv.unitPrice,
+    batches: inv.batches,
+    oldestBatchDate: inv.oldestBatchDate,
   }));
+
+  const todayWib = getTodayWibDate();
 
   return (
     <AppShell>
@@ -87,7 +89,7 @@ export default async function OrdersPage() {
             Order &amp; Laba
           </h1>
           <p className="text-xs text-muted-plum">
-            Resep buket, potong stok otomatis, &amp; laba bersih
+            Resep buket, potong stok Auto-FIFO, &amp; laba bersih
           </p>
         </div>
         <LogoutButton />
@@ -97,6 +99,7 @@ export default async function OrdersPage() {
         orders={orderDTOs}
         inventoryOptions={inventoryOptions}
         recipes={savedRecipes}
+        todayWib={todayWib}
       />
     </AppShell>
   );

@@ -81,6 +81,27 @@ export const inventoryItems = pgTable("inventory_items", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const inventoryBatches = pgTable("inventory_batches", {
+  id: serial("id").primaryKey(),
+  inventoryItemId: integer("inventory_item_id")
+    .notNull()
+    .references(() => inventoryItems.id, { onDelete: "cascade" }),
+  receiptId: integer("receipt_id").references(() => receipts.id, {
+    onDelete: "set null",
+  }),
+  purchasedDate: text("purchased_date").notNull(),
+  initialQty: doublePrecision("initial_qty").notNull(),
+  remainingQty: doublePrecision("remaining_qty").notNull(),
+  unitPrice: integer("unit_price").notNull().default(0),
+  totalCost: integer("total_cost").notNull().default(0),
+  source: text("source", {
+    enum: ["receipt", "manual", "backfill"],
+  })
+    .notNull()
+    .default("manual"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const bouquetRecipes = pgTable("bouquet_recipes", {
   id: serial("id").primaryKey(),
   name: text("name").notNull().unique(),
@@ -139,6 +160,10 @@ export const orderMaterialUsages = pgTable("order_material_usages", {
     () => inventoryItems.id,
     { onDelete: "set null" },
   ),
+  batchId: integer("batch_id").references(() => inventoryBatches.id, {
+    onDelete: "set null",
+  }),
+  batchDateSnapshot: text("batch_date_snapshot"),
   materialName: text("material_name").notNull(),
   unit: text("unit").notNull(),
   qtyUsed: doublePrecision("qty_used").notNull(),
@@ -172,6 +197,9 @@ export type NewInventoryCategoryRow = typeof inventoryCategories.$inferInsert;
 
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 export type NewInventoryItem = typeof inventoryItems.$inferInsert;
+
+export type InventoryBatch = typeof inventoryBatches.$inferSelect;
+export type NewInventoryBatch = typeof inventoryBatches.$inferInsert;
 
 export type BouquetRecipe = typeof bouquetRecipes.$inferSelect;
 export type NewBouquetRecipe = typeof bouquetRecipes.$inferInsert;

@@ -1,10 +1,63 @@
-import { eq } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { inventoryItems } from "@/db/schema";
-import { roundQty } from "@/lib/inventory";
+import { inventoryBatches, inventoryItems } from "@/db/schema";
+import { getTodayWibDate } from "@/lib/fifo";
+import {
+  addInventoryBatch,
+  deductStockFIFO,
+  ensureInventoryBatchesBackfilled,
+  getSingleInventoryItemWithBatches,
+  recalculateInventoryItemSummary,
+  roundQty,
+} from "@/lib/inventory";
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+const addBatchSchema = z.object({
+  purchasedDate: z
+    .string()
+    .regex(ISO_DATE_REGEX, "Format tanggal kloter harus YYYY-MM-DD."),
+  qty: z
+    .number()
+    .finite("Jumlah kloter tidak valid.")
+    .gt(0, "Jumlah kloter harus lebih dari 0.")
+    .max(1_000_000),
+  totalCost: z
+    .number()
+    .int("Total harga harus bilangan bulat.")
+    .min(0)
+    .max(500_000_000)
+    .optional(),
+  unitPrice: z
+    .number()
+    .int("Harga satuan harus bilangan bulat.")
+    .min(0)
+    .max(500_000_000)
+    .optional(),
+});
+
+const updateBatchSchema = z.object({
+  batchId: z.number().int().min(1, "ID kloter tidak valid."),
+  purchasedDate: z
+    .string()
+    .regex(ISO_DATE_REGEX, "Format tanggal kloter harus YYYY-MM-DD.")
+    .optional(),
+  remainingQty: z
+    .number()
+    .finite("Sisa kloter tidak valid.")
+    .min(0, "Sisa kloter tidak boleh negatif.")
+    .max(1_000_000)
+    .optional(),
+  unitPrice: z
+    .number()
+    .int("Harga satuan kloter harus bilangan bulat.")
+    .min(0)
+    .max(500_000_000)
+    .optional(),
+});
 
 const patchInventorySchema = z
   .object({
@@ -36,6 +89,12 @@ const patchInventorySchema = z
       .min(-1_000_000)
       .max(1_000_000)
       .optional(),
+    purchasedDate: z
+      .string()
+      .regex(ISO_DATE_REGEX, "Format tanggal beli harus YYYY-MM-DD.")
+      .optional(),
+    addBatch: addBatchSchema.optional(),
+    updateBatch: updateBatchSchema.optional(),
     minStock: z
       .number()
       .finite("Batas menipis tidak valid.")
@@ -68,6 +127,8 @@ const patchInventorySchema = z
       data.unit !== undefined ||
       data.stockQty !== undefined ||
       data.adjustDelta !== undefined ||
+      data.addBatch !== undefined ||
+      data.updateBatch !== undefined ||
       data.minStock !== undefined ||
       data.unitPrice !== undefined ||
       data.lastPurchaseTotal !== undefined ||
@@ -117,6 +178,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
   }
 
   try {
+    await ensureInventoryBatchesBackfilled();
+
     const db = getDb();
     const [existing] = await db
       .select()
@@ -132,43 +195,185 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     const input = parsed.data;
+
+    // 1. Optional direct addBatch operation
+    if (input.addBatch) {
+      const qty = roundQty(input.addBatch.qty);
+      const unitPrice =
+        input.addBatch.unitPrice !== undefined
+          ? input.addBatch.unitPrice
+          : input.addBatch.totalCost !== undefined && qty > 0
+            ? Math.round(input.addBatch.totalCost / qty)
+            : existing.unitPrice;
+      const totalCost =
+        input.addBatch.totalCost !== undefined
+          ? input.addBatch.totalCost
+          : Math.round(qty * unitPrice);
+
+      await db
+        .update(inventoryItems)
+        .set({ lastPurchaseTotal: totalCost, updatedAt: new Date() })
+        .where(eq(inventoryItems.id, itemId));
+
+      await addInventoryBatch({
+        inventoryItemId: itemId,
+        purchasedDate: input.addBatch.purchasedDate,
+        qty,
+        unitPrice,
+        totalCost,
+        source: "manual",
+      });
+    }
+
+    // 2. Optional inline batch edit (e.g., adjusting purchase date / remaining / unitPrice)
+    if (input.updateBatch) {
+      const [targetBatch] = await db
+        .select()
+        .from(inventoryBatches)
+        .where(
+          and(
+            eq(inventoryBatches.id, input.updateBatch.batchId),
+            eq(inventoryBatches.inventoryItemId, itemId),
+          ),
+        )
+        .limit(1);
+
+      if (!targetBatch) {
+        return NextResponse.json(
+          { error: "Kloter stok tidak ditemukan." },
+          { status: 404 },
+        );
+      }
+
+      const batchPatch: Partial<typeof inventoryBatches.$inferInsert> = {};
+      if (input.updateBatch.purchasedDate !== undefined) {
+        batchPatch.purchasedDate = input.updateBatch.purchasedDate;
+      }
+      if (input.updateBatch.remainingQty !== undefined) {
+        const nextRem = roundQty(Math.max(0, input.updateBatch.remainingQty));
+        batchPatch.remainingQty = nextRem;
+        batchPatch.initialQty = roundQty(
+          Math.max(targetBatch.initialQty, nextRem),
+        );
+      }
+      if (input.updateBatch.unitPrice !== undefined) {
+        batchPatch.unitPrice = input.updateBatch.unitPrice;
+      }
+
+      if (Object.keys(batchPatch).length > 0) {
+        await db
+          .update(inventoryBatches)
+          .set(batchPatch)
+          .where(eq(inventoryBatches.id, targetBatch.id));
+        await recalculateInventoryItemSummary(itemId);
+      }
+    }
+
+    // 3. Metadata updates on inventory_items
     const updates: Partial<typeof inventoryItems.$inferInsert> = {
       updatedAt: new Date(),
     };
+    let hasMetadataUpdate = false;
 
-    if (input.name !== undefined) updates.name = input.name;
-    if (input.category !== undefined) updates.category = input.category;
-    if (input.unit !== undefined) updates.unit = input.unit;
-    if (input.minStock !== undefined) updates.minStock = roundQty(input.minStock);
-    if (input.unitPrice !== undefined) updates.unitPrice = input.unitPrice;
+    if (input.name !== undefined) {
+      updates.name = input.name;
+      hasMetadataUpdate = true;
+    }
+    if (input.category !== undefined) {
+      updates.category = input.category;
+      hasMetadataUpdate = true;
+    }
+    if (input.unit !== undefined) {
+      updates.unit = input.unit;
+      hasMetadataUpdate = true;
+    }
+    if (input.minStock !== undefined) {
+      updates.minStock = roundQty(input.minStock);
+      hasMetadataUpdate = true;
+    }
+    if (input.unitPrice !== undefined) {
+      updates.unitPrice = input.unitPrice;
+      hasMetadataUpdate = true;
+    }
     if (input.lastPurchaseTotal !== undefined) {
       updates.lastPurchaseTotal = input.lastPurchaseTotal;
+      hasMetadataUpdate = true;
     }
     if (input.notes !== undefined) {
       updates.notes =
         input.notes && input.notes.length > 0 ? input.notes : null;
+      hasMetadataUpdate = true;
     }
 
+    if (hasMetadataUpdate) {
+      await db
+        .update(inventoryItems)
+        .set(updates)
+        .where(eq(inventoryItems.id, itemId));
+    }
+
+    // Keep oldest active batch's unitPrice synced if user explicitly edited unitPrice in Kelola Stok
+    if (input.unitPrice !== undefined && input.unitPrice !== existing.unitPrice) {
+      const [oldestActive] = await db
+        .select()
+        .from(inventoryBatches)
+        .where(
+          and(
+            eq(inventoryBatches.inventoryItemId, itemId),
+            gt(inventoryBatches.remainingQty, 0),
+          ),
+        )
+        .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id))
+        .limit(1);
+
+      if (oldestActive) {
+        await db
+          .update(inventoryBatches)
+          .set({ unitPrice: input.unitPrice })
+          .where(eq(inventoryBatches.id, oldestActive.id));
+      }
+    }
+
+    // 4. Stock quantity mutations reconciled cleanly through FIFO batches
+    const effectiveUnitPrice = input.unitPrice ?? existing.unitPrice;
     if (input.adjustDelta !== undefined) {
-      updates.stockQty = Math.max(
-        0,
-        roundQty(existing.stockQty + input.adjustDelta),
-      );
+      const delta = roundQty(input.adjustDelta);
+      if (delta < 0) {
+        await deductStockFIFO(itemId, Math.abs(delta), effectiveUnitPrice);
+      } else if (delta > 0) {
+        await addInventoryBatch({
+          inventoryItemId: itemId,
+          purchasedDate: input.purchasedDate || getTodayWibDate(),
+          qty: delta,
+          unitPrice: effectiveUnitPrice,
+          totalCost: Math.round(delta * effectiveUnitPrice),
+          source: "manual",
+        });
+      }
     } else if (input.stockQty !== undefined) {
-      updates.stockQty = Math.max(0, roundQty(input.stockQty));
+      const targetQty = roundQty(Math.max(0, input.stockQty));
+      const delta = roundQty(targetQty - existing.stockQty);
+      if (delta < 0) {
+        await deductStockFIFO(itemId, Math.abs(delta), effectiveUnitPrice);
+      } else if (delta > 0) {
+        await addInventoryBatch({
+          inventoryItemId: itemId,
+          purchasedDate: input.purchasedDate || getTodayWibDate(),
+          qty: delta,
+          unitPrice: effectiveUnitPrice,
+          totalCost: Math.round(delta * effectiveUnitPrice),
+          source: "manual",
+        });
+      }
     }
 
-    const [updated] = await db
-      .update(inventoryItems)
-      .set(updates)
-      .where(eq(inventoryItems.id, itemId))
-      .returning();
+    const enriched = await getSingleInventoryItemWithBatches(itemId);
 
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
 
-    return NextResponse.json({ item: updated });
+    return NextResponse.json({ item: enriched });
   } catch (err) {
     console.error("PATCH /api/inventory/[id] failed:", err);
     return NextResponse.json(

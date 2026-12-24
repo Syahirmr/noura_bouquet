@@ -30,6 +30,7 @@ Catatan permanen dari proyek **Noura Bouquet** (Next.js 16 App Router + Tailwind
   - Simpan seluruh nominal uang (IDR) sebagai `integer` (hindari float).
   - Buat `qty` bersifat *nullable* untuk item non-satuan (misal biaya admin/ongkir) agar kalkulasi harga `/pcs` tidak menghasilkan `Infinity`/`NaN`.
   - `drizzle-orm/neon-http` bersifat stateless HTTP: hindari `db.transaction()` interaktif; gunakan query sekuensial tervalidasi Zod dengan rollback manual jika insert anak gagal.
+  - **Stateless FIFO Batch Accounting di `neon-http`:** Pisahkan fungsi simulasi FIFO murni (`src/lib/fifo.ts`, bebas import DB) agar client bisa menampilkan preview split multi-kloter secara real-time, lalu simpan kloter di `inventory_batches` (`purchasedDate ASC, id ASC`) dengan *materialized summary* (`stockQty` & `unitPrice` kloter aktif tertua) di `inventory_items`. Simpan `batch_id` + `batch_date_snapshot` per slice pada `order_material_usages` agar pembatalan/hapus order mengembalikan stok tepat ke kloter asalnya tanpa butuh interactive SQL transaction.
   - Gunakan **Neon Database Branching** (`testing` vs `production`) agar sesi uji coba tidak pernah mengotori data asli.
 - **Next.js 16 & CLI Gotchas:**
   - Next.js 16 memakai `src/proxy.ts` (bukan `middleware.ts`), dan `cacheComponents` di `next.config.ts` bentrok dengan `export const dynamic = 'force-dynamic'`.

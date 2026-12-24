@@ -1,12 +1,22 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gt } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
+  inventoryBatches,
   inventoryCategories,
   inventoryItems,
   receiptItems,
+  receipts,
+  type InventoryBatch,
   type InventoryCategoryRow,
   type InventoryItem,
 } from "@/db/schema";
+import {
+  getOldestActiveBatch,
+  getTodayWibDate,
+  type FifoSlice,
+  type InventoryBatchDTO,
+  type InventoryBatchSource,
+} from "./fifo";
 
 export type InventoryCategory =
   | "bunga"
@@ -275,11 +285,399 @@ export type ReceiptMaterialSyncInput = {
   qty: number | null;
 };
 
+export type ReceiptMaterialSyncMeta = {
+  receiptId?: number | null;
+  purchaseDate?: string;
+};
+
+export type InventoryItemWithBatches = InventoryItem & {
+  batches: InventoryBatchDTO[];
+  oldestBatchDate: string | null;
+};
+
+export function toBatchDTO(row: InventoryBatch): InventoryBatchDTO {
+  return {
+    id: row.id,
+    inventoryItemId: row.inventoryItemId,
+    receiptId: row.receiptId,
+    purchasedDate: row.purchasedDate,
+    initialQty: roundQty(row.initialQty),
+    remainingQty: roundQty(row.remainingQty),
+    unitPrice: row.unitPrice,
+    totalCost: row.totalCost,
+    source: row.source,
+  };
+}
+
+export async function ensureInventoryBatchesBackfilled(): Promise<void> {
+  const db = getDb();
+  const [allItems, existingBatchRefs] = await Promise.all([
+    db.select().from(inventoryItems),
+    db
+      .select({ inventoryItemId: inventoryBatches.inventoryItemId })
+      .from(inventoryBatches),
+  ]);
+
+  if (allItems.length === 0) return;
+
+  const hasBatches = new Set<number>(
+    existingBatchRefs.map((b) => b.inventoryItemId),
+  );
+  const missingItems = allItems.filter(
+    (item) => !hasBatches.has(item.id) && item.stockQty > 0,
+  );
+
+  if (missingItems.length === 0) return;
+
+  const receiptMaterialDates = await db
+    .select({
+      name: receiptItems.name,
+      purchaseDate: receipts.purchaseDate,
+      receiptId: receipts.id,
+    })
+    .from(receiptItems)
+    .innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+    .where(eq(receiptItems.category, "material"))
+    .orderBy(asc(receipts.purchaseDate), asc(receipts.id));
+
+  const earliestReceiptByName = new Map<
+    string,
+    { purchaseDate: string; receiptId: number }
+  >();
+  for (const row of receiptMaterialDates) {
+    const key = row.name.trim().toLowerCase();
+    if (key && !earliestReceiptByName.has(key)) {
+      earliestReceiptByName.set(key, {
+        purchaseDate: row.purchaseDate,
+        receiptId: row.receiptId,
+      });
+    }
+  }
+
+  for (const item of missingItems) {
+    const match = earliestReceiptByName.get(item.name.trim().toLowerCase());
+    const purchasedDate =
+      match?.purchaseDate ?? getTodayWibDate(item.createdAt);
+    const qty = roundQty(item.stockQty);
+    const totalCost =
+      item.lastPurchaseTotal > 0
+        ? item.lastPurchaseTotal
+        : Math.round(qty * item.unitPrice);
+
+    await db.insert(inventoryBatches).values({
+      inventoryItemId: item.id,
+      receiptId: match?.receiptId ?? null,
+      purchasedDate,
+      initialQty: qty,
+      remainingQty: qty,
+      unitPrice: item.unitPrice,
+      totalCost,
+      source: "backfill",
+    });
+  }
+}
+
+export async function recalculateInventoryItemSummary(
+  inventoryItemId: number,
+): Promise<InventoryItem | null> {
+  const db = getDb();
+  const batches = await db
+    .select()
+    .from(inventoryBatches)
+    .where(eq(inventoryBatches.inventoryItemId, inventoryItemId))
+    .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id));
+
+  const totalRemaining = roundQty(
+    batches.reduce((sum, b) => sum + Math.max(0, b.remainingQty), 0),
+  );
+
+  const oldestActive = batches.find((b) => b.remainingQty > 0) ?? null;
+  const newestBatch =
+    batches.length > 0 ? batches[batches.length - 1] : null;
+
+  const updatePatch: Partial<typeof inventoryItems.$inferInsert> = {
+    stockQty: totalRemaining,
+    updatedAt: new Date(),
+  };
+
+  if (oldestActive) {
+    updatePatch.unitPrice = oldestActive.unitPrice;
+  } else if (newestBatch) {
+    updatePatch.unitPrice = newestBatch.unitPrice;
+  }
+
+  const [updated] = await db
+    .update(inventoryItems)
+    .set(updatePatch)
+    .where(eq(inventoryItems.id, inventoryItemId))
+    .returning();
+
+  return updated ?? null;
+}
+
+export async function addInventoryBatch(input: {
+  inventoryItemId: number;
+  purchasedDate: string;
+  qty: number;
+  unitPrice: number;
+  totalCost?: number;
+  receiptId?: number | null;
+  source?: InventoryBatchSource;
+}): Promise<{ batch: InventoryBatch; item: InventoryItem | null }> {
+  const db = getDb();
+  const safeQty = roundQty(Math.max(0, input.qty));
+  const safeUnitPrice = Math.max(0, Math.round(input.unitPrice));
+  const safeTotalCost =
+    input.totalCost !== undefined
+      ? Math.max(0, Math.round(input.totalCost))
+      : Math.round(safeQty * safeUnitPrice);
+
+  const [batch] = await db
+    .insert(inventoryBatches)
+    .values({
+      inventoryItemId: input.inventoryItemId,
+      receiptId: input.receiptId ?? null,
+      purchasedDate: input.purchasedDate,
+      initialQty: safeQty,
+      remainingQty: safeQty,
+      unitPrice: safeUnitPrice,
+      totalCost: safeTotalCost,
+      source: input.source ?? "manual",
+    })
+    .returning();
+
+  const item = await recalculateInventoryItemSummary(input.inventoryItemId);
+  return { batch, item };
+}
+
+export async function deductStockFIFO(
+  inventoryItemId: number,
+  qtyToDeduct: number,
+  fallbackUnitPrice: number,
+): Promise<{
+  slices: FifoSlice[];
+  totalCogs: number;
+  hasShortfall: boolean;
+  item: InventoryItem | null;
+}> {
+  const db = getDb();
+  let remaining = roundQty(qtyToDeduct);
+  if (remaining <= 0) {
+    return { slices: [], totalCogs: 0, hasShortfall: false, item: null };
+  }
+
+  const activeBatches = await db
+    .select()
+    .from(inventoryBatches)
+    .where(
+      and(
+        eq(inventoryBatches.inventoryItemId, inventoryItemId),
+        gt(inventoryBatches.remainingQty, 0),
+      ),
+    )
+    .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id));
+
+  const slices: FifoSlice[] = [];
+
+  for (const batch of activeBatches) {
+    if (remaining <= 0) break;
+    const available = roundQty(batch.remainingQty);
+    if (available <= 0) continue;
+
+    const take = roundQty(Math.min(available, remaining));
+    if (take <= 0) continue;
+
+    const nextRemaining = roundQty(Math.max(0, available - take));
+    await db
+      .update(inventoryBatches)
+      .set({ remainingQty: nextRemaining })
+      .where(eq(inventoryBatches.id, batch.id));
+
+    const unitPrice = Math.max(0, Math.round(batch.unitPrice));
+    slices.push({
+      batchId: batch.id,
+      purchasedDate: batch.purchasedDate,
+      qtyUsed: take,
+      unitPrice,
+      subtotal: Math.round(take * unitPrice),
+    });
+
+    remaining = roundQty(remaining - take);
+  }
+
+  let hasShortfall = false;
+  if (remaining > 0) {
+    hasShortfall = true;
+    const safeFallback = Math.max(0, Math.round(fallbackUnitPrice));
+    slices.push({
+      batchId: null,
+      purchasedDate: null,
+      qtyUsed: remaining,
+      unitPrice: safeFallback,
+      subtotal: Math.round(remaining * safeFallback),
+    });
+  }
+
+  const totalCogs = slices.reduce((sum, slice) => sum + slice.subtotal, 0);
+  const item = await recalculateInventoryItemSummary(inventoryItemId);
+
+  return { slices, totalCogs, hasShortfall, item };
+}
+
+export async function restoreStockToBatch(
+  batchId: number | null,
+  inventoryItemId: number,
+  qtyToRestore: number,
+  fallbackDate: string,
+  fallbackUnitPrice: number,
+): Promise<InventoryItem | null> {
+  const safeQty = roundQty(qtyToRestore);
+  if (safeQty <= 0) return null;
+
+  const db = getDb();
+
+  if (batchId !== null) {
+    const [targetBatch] = await db
+      .select()
+      .from(inventoryBatches)
+      .where(
+        and(
+          eq(inventoryBatches.id, batchId),
+          eq(inventoryBatches.inventoryItemId, inventoryItemId),
+        ),
+      )
+      .limit(1);
+
+    if (targetBatch) {
+      const nextRemaining = roundQty(targetBatch.remainingQty + safeQty);
+      const nextInitial = roundQty(
+        Math.max(targetBatch.initialQty, nextRemaining),
+      );
+      await db
+        .update(inventoryBatches)
+        .set({
+          remainingQty: nextRemaining,
+          initialQty: nextInitial,
+        })
+        .where(eq(inventoryBatches.id, targetBatch.id));
+
+      return recalculateInventoryItemSummary(inventoryItemId);
+    }
+  }
+
+  const [oldestExisting] = await db
+    .select()
+    .from(inventoryBatches)
+    .where(eq(inventoryBatches.inventoryItemId, inventoryItemId))
+    .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id))
+    .limit(1);
+
+  if (oldestExisting) {
+    const nextRemaining = roundQty(oldestExisting.remainingQty + safeQty);
+    const nextInitial = roundQty(
+      Math.max(oldestExisting.initialQty, nextRemaining),
+    );
+    await db
+      .update(inventoryBatches)
+      .set({
+        remainingQty: nextRemaining,
+        initialQty: nextInitial,
+      })
+      .where(eq(inventoryBatches.id, oldestExisting.id));
+  } else {
+    const safePrice = Math.max(0, Math.round(fallbackUnitPrice));
+    await db.insert(inventoryBatches).values({
+      inventoryItemId,
+      receiptId: null,
+      purchasedDate: fallbackDate || getTodayWibDate(),
+      initialQty: safeQty,
+      remainingQty: safeQty,
+      unitPrice: safePrice,
+      totalCost: Math.round(safeQty * safePrice),
+      source: "manual",
+    });
+  }
+
+  return recalculateInventoryItemSummary(inventoryItemId);
+}
+
+export async function getInventoryWithBatches(): Promise<
+  InventoryItemWithBatches[]
+> {
+  await syncInventoryFromReceiptsIfEmpty();
+  await ensureInventoryBatchesBackfilled();
+
+  const db = getDb();
+  const [items, allBatches] = await Promise.all([
+    db
+      .select()
+      .from(inventoryItems)
+      .orderBy(desc(inventoryItems.updatedAt), desc(inventoryItems.id)),
+    db
+      .select()
+      .from(inventoryBatches)
+      .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id)),
+  ]);
+
+  const batchesByItem = new Map<number, InventoryBatchDTO[]>();
+  for (const row of allBatches) {
+    const dto = toBatchDTO(row);
+    const list = batchesByItem.get(row.inventoryItemId);
+    if (list) {
+      list.push(dto);
+    } else {
+      batchesByItem.set(row.inventoryItemId, [dto]);
+    }
+  }
+
+  return items.map((item) => {
+    const batches = batchesByItem.get(item.id) ?? [];
+    const oldest = getOldestActiveBatch(batches);
+    return {
+      ...item,
+      batches,
+      oldestBatchDate: oldest?.purchasedDate ?? null,
+    };
+  });
+}
+
+export async function getSingleInventoryItemWithBatches(
+  inventoryItemId: number,
+): Promise<InventoryItemWithBatches | null> {
+  const db = getDb();
+  const [[item], itemBatches] = await Promise.all([
+    db
+      .select()
+      .from(inventoryItems)
+      .where(eq(inventoryItems.id, inventoryItemId))
+      .limit(1),
+    db
+      .select()
+      .from(inventoryBatches)
+      .where(eq(inventoryBatches.inventoryItemId, inventoryItemId))
+      .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id)),
+  ]);
+
+  if (!item) return null;
+
+  const batches = itemBatches.map(toBatchDTO);
+  const oldest = getOldestActiveBatch(batches);
+
+  return {
+    ...item,
+    batches,
+    oldestBatchDate: oldest?.purchasedDate ?? null,
+  };
+}
+
 export async function syncPurchasedMaterialsToInventory(
   items: ReceiptMaterialSyncInput[],
+  meta?: ReceiptMaterialSyncMeta,
 ): Promise<void> {
   const materialInputs = items.filter((item) => item.category === "material");
   if (materialInputs.length === 0) return;
+
+  await ensureInventoryBatchesBackfilled();
 
   const db = getDb();
   const existingRows = await db.select().from(inventoryItems);
@@ -289,6 +687,8 @@ export async function syncPurchasedMaterialsToInventory(
   }
 
   const now = new Date();
+  const purchasedDate = meta?.purchaseDate || getTodayWibDate(now);
+  const receiptId = meta?.receiptId ?? null;
 
   for (const item of materialInputs) {
     const trimmedName = item.name.trim();
@@ -299,20 +699,26 @@ export async function syncPurchasedMaterialsToInventory(
 
     const existing = existingByName.get(key);
     if (existing) {
-      const nextStock = roundQty(existing.stockQty + addedQty);
-      const [updated] = await db
+      await db
         .update(inventoryItems)
         .set({
-          stockQty: nextStock,
-          unitPrice: computedUnitPrice,
           lastPurchaseTotal: item.totalPrice,
           updatedAt: now,
         })
-        .where(eq(inventoryItems.id, existing.id))
-        .returning();
+        .where(eq(inventoryItems.id, existing.id));
 
-      if (updated) {
-        existingByName.set(key, updated);
+      const { item: refreshed } = await addInventoryBatch({
+        inventoryItemId: existing.id,
+        purchasedDate,
+        qty: addedQty,
+        unitPrice: computedUnitPrice,
+        totalCost: item.totalPrice,
+        receiptId,
+        source: "receipt",
+      });
+
+      if (refreshed) {
+        existingByName.set(key, refreshed);
       }
     } else {
       const [inserted] = await db
@@ -331,7 +737,16 @@ export async function syncPurchasedMaterialsToInventory(
         .returning();
 
       if (inserted) {
-        existingByName.set(key, inserted);
+        const { item: refreshed } = await addInventoryBatch({
+          inventoryItemId: inserted.id,
+          purchasedDate,
+          qty: addedQty,
+          unitPrice: computedUnitPrice,
+          totalCost: item.totalPrice,
+          receiptId,
+          source: "receipt",
+        });
+        existingByName.set(key, refreshed ?? inserted);
       }
     }
   }

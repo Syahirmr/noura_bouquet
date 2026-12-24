@@ -4,13 +4,25 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import {
+  inventoryBatches,
   inventoryItems,
   orderMaterialUsages,
   orders,
   type InventoryItem,
   type OrderMaterialUsage,
 } from "@/db/schema";
-import { roundQty } from "@/lib/inventory";
+import {
+  getTodayWibDate,
+  simulateFifoCost,
+  type InventoryBatchDTO,
+} from "@/lib/fifo";
+import {
+  deductStockFIFO,
+  ensureInventoryBatchesBackfilled,
+  restoreStockToBatch,
+  roundQty,
+  toBatchDTO,
+} from "@/lib/inventory";
 import {
   normalizeMiscCostForRead,
   resolveMiscCostForWrite,
@@ -172,14 +184,33 @@ export async function POST(request: NextRequest) {
     .map(([inventoryItemId, qtyUsed]) => ({ inventoryItemId, qtyUsed }));
 
   let matchedInventoryById = new Map<number, InventoryItem>();
+  const batchesByItem = new Map<number, InventoryBatchDTO[]>();
+
   if (cleanMaterials.length > 0) {
     try {
+      await ensureInventoryBatchesBackfilled();
       const ids = cleanMaterials.map((m) => m.inventoryItemId);
-      const rows = await db
-        .select()
-        .from(inventoryItems)
-        .where(inArray(inventoryItems.id, ids));
+      const [rows, batchRows] = await Promise.all([
+        db
+          .select()
+          .from(inventoryItems)
+          .where(inArray(inventoryItems.id, ids)),
+        db
+          .select()
+          .from(inventoryBatches)
+          .where(inArray(inventoryBatches.inventoryItemId, ids))
+          .orderBy(asc(inventoryBatches.purchasedDate), asc(inventoryBatches.id)),
+      ]);
       matchedInventoryById = new Map(rows.map((r) => [r.id, r]));
+      for (const b of batchRows) {
+        const dto = toBatchDTO(b);
+        const list = batchesByItem.get(b.inventoryItemId);
+        if (list) {
+          list.push(dto);
+        } else {
+          batchesByItem.set(b.inventoryItemId, [dto]);
+        }
+      }
     } catch (err) {
       console.error("POST /api/orders inventory lookup failed:", err);
       return NextResponse.json(
@@ -189,37 +220,52 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const usageSnapshots = cleanMaterials
+  const resolvedMaterials = cleanMaterials
     .map((entry) => {
       const inv = matchedInventoryById.get(entry.inventoryItemId);
       if (!inv) return null;
       return {
-        inventoryItemId: inv.id,
-        materialName: inv.name,
-        unit: inv.unit,
+        inv,
         qtyUsed: entry.qtyUsed,
-        unitPriceSnapshot: inv.unitPrice,
-        currentStockQty: inv.stockQty,
+        batches: batchesByItem.get(inv.id) ?? [],
       };
     })
     .filter((row): row is NonNullable<typeof row> => row !== null);
 
-  const materialsCogs = usageSnapshots.reduce(
-    (sum, item) => sum + Math.round(item.qtyUsed * item.unitPriceSnapshot),
-    0,
-  );
-
   const { miscCost: resolvedMiscCost, miscCostItems: resolvedMiscCostItems } =
     resolveMiscCostForWrite(input.miscCostItems, input.miscCost);
 
-  const computedCogs = materialsCogs + resolvedMiscCost;
-  const finalEstimatedCogs =
-    (usageSnapshots.length > 0 || resolvedMiscCost > 0) &&
-    (input.estimatedCogs === undefined || input.estimatedCogs === 0)
-      ? computedCogs
-      : (input.estimatedCogs ?? computedCogs);
+  // Pre-simulate FIFO COGS so we know whether user provided a manual override
+  const simulatedMaterialsCogs = resolvedMaterials.reduce((sum, entry) => {
+    const sim = simulateFifoCost(
+      entry.batches,
+      entry.qtyUsed,
+      entry.inv.unitPrice,
+    );
+    return sum + sim.totalCogs;
+  }, 0);
+
+  const simulatedTotalCogs = simulatedMaterialsCogs + resolvedMiscCost;
+  const hasExplicitManualOverride =
+    input.estimatedCogs !== undefined &&
+    input.estimatedCogs > 0 &&
+    input.estimatedCogs !== simulatedTotalCogs;
+
+  const initialEstimatedCogs = hasExplicitManualOverride
+    ? input.estimatedCogs!
+    : resolvedMaterials.length > 0 || resolvedMiscCost > 0
+      ? simulatedTotalCogs
+      : (input.estimatedCogs ?? 0);
 
   let insertedOrderId: number | null = null;
+  const deductedForRollback: {
+    batchId: number | null;
+    inventoryItemId: number;
+    qtyUsed: number;
+    purchasedDate: string | null;
+    unitPrice: number;
+  }[] = [];
+
   try {
     const [createdOrder] = await db
       .insert(orders)
@@ -228,7 +274,7 @@ export async function POST(request: NextRequest) {
         customerName: input.customerName,
         bouquetName: input.bouquetName,
         sellingPrice: input.sellingPrice,
-        estimatedCogs: finalEstimatedCogs,
+        estimatedCogs: initialEstimatedCogs,
         recipeId: input.recipeId ?? null,
         miscCost: resolvedMiscCost,
         miscCostItems: resolvedMiscCostItems,
@@ -241,39 +287,92 @@ export async function POST(request: NextRequest) {
 
     const shouldDeduct = input.status !== "cancelled";
     let insertedUsages: OrderMaterialUsage[] = [];
+    let actualMaterialsCogs = 0;
 
-    if (usageSnapshots.length > 0) {
-      insertedUsages = await db
-        .insert(orderMaterialUsages)
-        .values(
-          usageSnapshots.map((snap) => ({
-            orderId: createdOrder.id,
-            inventoryItemId: snap.inventoryItemId,
-            materialName: snap.materialName,
-            unit: snap.unit,
-            qtyUsed: snap.qtyUsed,
-            unitPriceSnapshot: snap.unitPriceSnapshot,
-            stockDeducted: shouldDeduct,
-          })),
-        )
-        .returning();
+    if (resolvedMaterials.length > 0) {
+      const usageRowsToInsert: (typeof orderMaterialUsages.$inferInsert)[] = [];
 
-      if (shouldDeduct) {
-        const now = new Date();
-        for (const snap of usageSnapshots) {
-          const nextStock = roundQty(
-            Math.max(0, snap.currentStockQty - snap.qtyUsed),
+      for (const entry of resolvedMaterials) {
+        if (shouldDeduct) {
+          const result = await deductStockFIFO(
+            entry.inv.id,
+            entry.qtyUsed,
+            entry.inv.unitPrice,
           );
-          await db
-            .update(inventoryItems)
-            .set({ stockQty: nextStock, updatedAt: now })
-            .where(eq(inventoryItems.id, snap.inventoryItemId));
+          actualMaterialsCogs += result.totalCogs;
+
+          for (const slice of result.slices) {
+            deductedForRollback.push({
+              batchId: slice.batchId,
+              inventoryItemId: entry.inv.id,
+              qtyUsed: slice.qtyUsed,
+              purchasedDate: slice.purchasedDate,
+              unitPrice: slice.unitPrice,
+            });
+            usageRowsToInsert.push({
+              orderId: createdOrder.id,
+              inventoryItemId: entry.inv.id,
+              batchId: slice.batchId,
+              batchDateSnapshot: slice.purchasedDate,
+              materialName: entry.inv.name,
+              unit: entry.inv.unit,
+              qtyUsed: slice.qtyUsed,
+              unitPriceSnapshot: slice.unitPrice,
+              stockDeducted: true,
+            });
+          }
+        } else {
+          const sim = simulateFifoCost(
+            entry.batches,
+            entry.qtyUsed,
+            entry.inv.unitPrice,
+          );
+          actualMaterialsCogs += sim.totalCogs;
+
+          for (const slice of sim.slices) {
+            usageRowsToInsert.push({
+              orderId: createdOrder.id,
+              inventoryItemId: entry.inv.id,
+              batchId: slice.batchId,
+              batchDateSnapshot: slice.purchasedDate,
+              materialName: entry.inv.name,
+              unit: entry.inv.unit,
+              qtyUsed: slice.qtyUsed,
+              unitPriceSnapshot: slice.unitPrice,
+              stockDeducted: false,
+            });
+          }
         }
+      }
+
+      if (usageRowsToInsert.length > 0) {
+        insertedUsages = await db
+          .insert(orderMaterialUsages)
+          .values(usageRowsToInsert)
+          .returning();
+      }
+    }
+
+    // Ensure authoritative FIFO COGS is stored if actual slices differed from pre-sim
+    let finalOrder = createdOrder;
+    const authoritativeTotalCogs = actualMaterialsCogs + resolvedMiscCost;
+    if (
+      !hasExplicitManualOverride &&
+      resolvedMaterials.length > 0 &&
+      authoritativeTotalCogs !== createdOrder.estimatedCogs
+    ) {
+      const [updatedOrder] = await db
+        .update(orders)
+        .set({ estimatedCogs: authoritativeTotalCogs })
+        .where(eq(orders.id, createdOrder.id))
+        .returning();
+      if (updatedOrder) {
+        finalOrder = updatedOrder;
       }
     }
 
     // Optionally save bouquet recipe (best-effort after order & stock are persisted)
-    if (input.saveAsRecipe && usageSnapshots.length > 0) {
+    if (input.saveAsRecipe && resolvedMaterials.length > 0) {
       try {
         const savedRecipe = await upsertBouquetRecipe({
           name: input.bouquetName,
@@ -281,16 +380,18 @@ export async function POST(request: NextRequest) {
           miscCost: resolvedMiscCost,
           miscCostItems: resolvedMiscCostItems,
           notes: null,
-          items: usageSnapshots.map((s) => ({
-            inventoryItemId: s.inventoryItemId,
-            qtyUsed: s.qtyUsed,
+          items: resolvedMaterials.map((entry) => ({
+            inventoryItemId: entry.inv.id,
+            qtyUsed: entry.qtyUsed,
           })),
         });
-        if (!createdOrder.recipeId) {
-          await db
+        if (!finalOrder.recipeId) {
+          const [linked] = await db
             .update(orders)
             .set({ recipeId: savedRecipe.id })
-            .where(eq(orders.id, createdOrder.id));
+            .where(eq(orders.id, finalOrder.id))
+            .returning();
+          if (linked) finalOrder = linked;
         }
       } catch (recipeErr) {
         console.error("POST /api/orders saveAsRecipe warning:", recipeErr);
@@ -302,11 +403,26 @@ export async function POST(request: NextRequest) {
     revalidatePath("/orders");
 
     return NextResponse.json(
-      { order: { ...createdOrder, usages: insertedUsages } },
+      { order: { ...finalOrder, usages: insertedUsages } },
       { status: 201 },
     );
   } catch (err) {
     console.error("POST /api/orders failed:", err);
+    // Rollback any deducted batches cleanly on partial failure
+    const today = getTodayWibDate();
+    for (const slice of deductedForRollback) {
+      try {
+        await restoreStockToBatch(
+          slice.batchId,
+          slice.inventoryItemId,
+          slice.qtyUsed,
+          slice.purchasedDate ?? today,
+          slice.unitPrice,
+        );
+      } catch (rollbackErr) {
+        console.error("POST /api/orders batch rollback failed:", rollbackErr);
+      }
+    }
     if (insertedOrderId !== null) {
       try {
         await db.delete(orders).where(eq(orders.id, insertedOrderId));

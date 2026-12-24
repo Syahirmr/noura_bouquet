@@ -205,9 +205,12 @@ export async function POST(request: NextRequest) {
       )
       .returning();
 
-    // Sync purchased materials into inventory_items (best-effort sequential sync after receipt saved)
+    // Sync purchased materials into inventory_items + inventory_batches (best-effort sequential sync)
     try {
-      await syncPurchasedMaterialsToInventory(input.items);
+      await syncPurchasedMaterialsToInventory(input.items, {
+        receiptId: createdReceipt.id,
+        purchaseDate: input.purchaseDate,
+      });
     } catch (syncErr) {
       console.error("POST /api/receipts inventory sync warning:", syncErr);
     }

@@ -1,10 +1,16 @@
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { inventoryItems, orderMaterialUsages, orders } from "@/db/schema";
-import { roundQty } from "@/lib/inventory";
+import { getTodayWibDate } from "@/lib/fifo";
+import {
+  deductStockFIFO,
+  ensureInventoryBatchesBackfilled,
+  restoreStockToBatch,
+  roundQty,
+} from "@/lib/inventory";
 import { resolveMiscCostForWrite } from "@/lib/recipes";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -105,26 +111,20 @@ async function restoreOrderStock(orderId: number): Promise<void> {
         eq(orderMaterialUsages.stockDeducted, true),
         isNotNull(orderMaterialUsages.inventoryItemId),
       ),
-    );
+    )
+    .orderBy(asc(orderMaterialUsages.id));
 
-  const now = new Date();
+  const today = getTodayWibDate();
+
   for (const usage of usagesToRestore) {
     if (usage.inventoryItemId === null) continue;
-    const [inv] = await db
-      .select({ id: inventoryItems.id, stockQty: inventoryItems.stockQty })
-      .from(inventoryItems)
-      .where(eq(inventoryItems.id, usage.inventoryItemId))
-      .limit(1);
-
-    if (inv) {
-      await db
-        .update(inventoryItems)
-        .set({
-          stockQty: roundQty(inv.stockQty + usage.qtyUsed),
-          updatedAt: now,
-        })
-        .where(eq(inventoryItems.id, inv.id));
-    }
+    await restoreStockToBatch(
+      usage.batchId,
+      usage.inventoryItemId,
+      usage.qtyUsed,
+      usage.batchDateSnapshot ?? today,
+      usage.unitPriceSnapshot,
+    );
 
     await db
       .update(orderMaterialUsages)
@@ -133,9 +133,11 @@ async function restoreOrderStock(orderId: number): Promise<void> {
   }
 }
 
-async function deductOrderStock(orderId: number): Promise<void> {
+async function redeductOrderStockFIFO(orderId: number): Promise<void> {
+  await ensureInventoryBatchesBackfilled();
+
   const db = getDb();
-  const usagesToDeduct = await db
+  const inactiveUsages = await db
     .select()
     .from(orderMaterialUsages)
     .where(
@@ -144,31 +146,97 @@ async function deductOrderStock(orderId: number): Promise<void> {
         eq(orderMaterialUsages.stockDeducted, false),
         isNotNull(orderMaterialUsages.inventoryItemId),
       ),
+    )
+    .orderBy(asc(orderMaterialUsages.id));
+
+  if (inactiveUsages.length === 0) return;
+
+  // Aggregate total qty per inventoryItemId before running fresh FIFO deduction
+  const aggregated = new Map<
+    number,
+    {
+      qtyUsed: number;
+      materialName: string;
+      unit: string;
+      fallbackUnitPrice: number;
+    }
+  >();
+
+  for (const usage of inactiveUsages) {
+    if (usage.inventoryItemId === null) continue;
+    const prev = aggregated.get(usage.inventoryItemId);
+    if (prev) {
+      prev.qtyUsed = roundQty(prev.qtyUsed + usage.qtyUsed);
+    } else {
+      aggregated.set(usage.inventoryItemId, {
+        qtyUsed: roundQty(usage.qtyUsed),
+        materialName: usage.materialName,
+        unit: usage.unit,
+        fallbackUnitPrice: usage.unitPriceSnapshot,
+      });
+    }
+  }
+
+  // Delete old inactive slice rows so fresh FIFO slices replace them cleanly
+  await db
+    .delete(orderMaterialUsages)
+    .where(
+      and(
+        eq(orderMaterialUsages.orderId, orderId),
+        eq(orderMaterialUsages.stockDeducted, false),
+        isNotNull(orderMaterialUsages.inventoryItemId),
+      ),
     );
 
-  const now = new Date();
-  for (const usage of usagesToDeduct) {
-    if (usage.inventoryItemId === null) continue;
+  const freshRows: (typeof orderMaterialUsages.$inferInsert)[] = [];
+
+  for (const [inventoryItemId, agg] of aggregated.entries()) {
+    if (agg.qtyUsed <= 0) continue;
+
     const [inv] = await db
-      .select({ id: inventoryItems.id, stockQty: inventoryItems.stockQty })
+      .select()
       .from(inventoryItems)
-      .where(eq(inventoryItems.id, usage.inventoryItemId))
+      .where(eq(inventoryItems.id, inventoryItemId))
       .limit(1);
 
-    if (inv) {
-      await db
-        .update(inventoryItems)
-        .set({
-          stockQty: roundQty(Math.max(0, inv.stockQty - usage.qtyUsed)),
-          updatedAt: now,
-        })
-        .where(eq(inventoryItems.id, inv.id));
+    if (!inv) {
+      freshRows.push({
+        orderId,
+        inventoryItemId: null,
+        batchId: null,
+        batchDateSnapshot: null,
+        materialName: agg.materialName,
+        unit: agg.unit,
+        qtyUsed: agg.qtyUsed,
+        unitPriceSnapshot: agg.fallbackUnitPrice,
+        stockDeducted: false,
+      });
+      continue;
     }
 
-    await db
-      .update(orderMaterialUsages)
-      .set({ stockDeducted: true })
-      .where(eq(orderMaterialUsages.id, usage.id));
+    const result = await deductStockFIFO(
+      inv.id,
+      agg.qtyUsed,
+      inv.unitPrice || agg.fallbackUnitPrice,
+    );
+
+    for (const slice of result.slices) {
+      freshRows.push({
+        orderId,
+        inventoryItemId: inv.id,
+        batchId: slice.batchId,
+        batchDateSnapshot: slice.purchasedDate,
+        materialName: inv.name,
+        unit: inv.unit,
+        qtyUsed: slice.qtyUsed,
+        unitPriceSnapshot: slice.unitPrice,
+        stockDeducted: true,
+      });
+    }
+  }
+
+  if (freshRows.length > 0) {
+    await db.insert(orderMaterialUsages).values(freshRows);
   }
 }
 
@@ -265,7 +333,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (nextStatus === "cancelled") {
         await restoreOrderStock(orderId);
       } else if (existing.status === "cancelled") {
-        await deductOrderStock(orderId);
+        await redeductOrderStockFIFO(orderId);
       }
     }
 
@@ -308,7 +376,7 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       );
     }
 
-    // Refund deducted studio stock before deleting the order
+    // Refund every deducted FIFO slice back to its exact batch before deleting the order
     await restoreOrderStock(orderId);
 
     const [deleted] = await db

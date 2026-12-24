@@ -17,7 +17,12 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MiscCostItem } from "@/db/schema";
-import { formatDateID, formatIDR, getTodayWibIsoDate } from "@/lib/format";
+import {
+  formatShortIndoDate,
+  simulateFifoCost,
+  type InventoryBatchDTO,
+} from "@/lib/fifo";
+import { formatDateID, formatIDR } from "@/lib/format";
 import {
   formatQty,
   INVENTORY_UNIT_SHORT,
@@ -34,6 +39,8 @@ export type OrderStatus = "pending" | "done" | "cancelled";
 export type OrderUsageDTO = {
   id: number;
   inventoryItemId: number | null;
+  batchId: number | null;
+  batchDateSnapshot: string | null;
   materialName: string;
   unit: string;
   qtyUsed: number;
@@ -62,12 +69,15 @@ export type InventoryOptionDTO = {
   unit: InventoryUnit;
   stockQty: number;
   unitPrice: number;
+  batches: InventoryBatchDTO[];
+  oldestBatchDate: string | null;
 };
 
 type OrdersClientProps = {
   orders: OrderDTO[];
   inventoryOptions: InventoryOptionDTO[];
   recipes: RecipeWithLiveCogsDTO[];
+  todayWib: string;
 };
 
 type FilterStatus = "all" | OrderStatus;
@@ -152,6 +162,7 @@ export function OrdersClient({
   orders,
   inventoryOptions,
   recipes,
+  todayWib,
 }: OrdersClientProps) {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterStatus>("all");
@@ -167,9 +178,27 @@ export function OrdersClient({
   const [deletingRecipeId, setDeletingRecipeId] = useState<number | null>(null);
   const [recipeError, setRecipeError] = useState<string | null>(null);
 
+  // Sort selectable inventory options by FIFO: stockQty > 0 & oldestBatchDate ASC first, empty at bottom
+  const sortedInventoryOptions = useMemo(
+    () =>
+      [...inventoryOptions].sort((a, b) => {
+        const aHasStock = a.stockQty > 0 ? 0 : 1;
+        const bHasStock = b.stockQty > 0 ? 0 : 1;
+        if (aHasStock !== bHasStock) return aHasStock - bHasStock;
+
+        const aDate = a.oldestBatchDate ?? "9999-99-99";
+        const bDate = b.oldestBatchDate ?? "9999-99-99";
+        const dateCmp = aDate.localeCompare(bDate);
+        if (dateCmp !== 0) return dateCmp;
+
+        return a.name.localeCompare(b.name, "id");
+      }),
+    [inventoryOptions],
+  );
+
   // Create order modal state
   const [createOpen, setCreateOpen] = useState(false);
-  const [orderDate, setOrderDate] = useState(() => getTodayWibIsoDate());
+  const [orderDate, setOrderDate] = useState(todayWib);
   const [customerName, setCustomerName] = useState("");
   const [bouquetName, setBouquetName] = useState("");
   const [sellingPriceStr, setSellingPriceStr] = useState("");
@@ -178,7 +207,7 @@ export function OrdersClient({
     [],
   );
   const [pickerMaterialId, setPickerMaterialId] = useState<string>(
-    inventoryOptions[0] ? String(inventoryOptions[0].id) : "",
+    sortedInventoryOptions[0] ? String(sortedInventoryOptions[0].id) : "",
   );
   const [miscCostRows, setMiscCostRows] = useState<DraftMiscCostRow[]>([]);
   const [miscRowCounter, setMiscRowCounter] = useState(1);
@@ -197,14 +226,14 @@ export function OrdersClient({
   );
 
   const resetCreateForm = useCallback(() => {
-    setOrderDate(getTodayWibIsoDate());
+    setOrderDate(todayWib);
     setCustomerName("");
     setBouquetName("");
     setSellingPriceStr("");
     setSelectedRecipeId(null);
     setMaterialLines([]);
     setPickerMaterialId(
-      inventoryOptions[0] ? String(inventoryOptions[0].id) : "",
+      sortedInventoryOptions[0] ? String(sortedInventoryOptions[0].id) : "",
     );
     setMiscCostRows([]);
     setMiscRowCounter(1);
@@ -215,7 +244,7 @@ export function OrdersClient({
     setStatus("pending");
     setNotes("");
     setFormError(null);
-  }, [inventoryOptions]);
+  }, [sortedInventoryOptions, todayWib]);
 
   const applyRecipeToForm = useCallback(
     (recipe: RecipeWithLiveCogsDTO) => {
@@ -320,14 +349,28 @@ export function OrdersClient({
     return orders.filter((o) => o.status === filter);
   }, [orders, filter]);
 
+  const materialFifoSims = useMemo(() => {
+    const map = new Map<number, ReturnType<typeof simulateFifoCost>>();
+    for (const line of materialLines) {
+      const liveInv = inventoryById.get(line.inventoryItemId);
+      const qtyNum = parseDecimalQty(line.qtyStr);
+      const sim = simulateFifoCost(
+        liveInv?.batches ?? [],
+        qtyNum,
+        liveInv?.unitPrice ?? line.unitPrice,
+      );
+      map.set(line.inventoryItemId, sim);
+    }
+    return map;
+  }, [materialLines, inventoryById]);
+
   const materialsSubtotal = useMemo(
     () =>
-      materialLines.reduce(
-        (sum, line) =>
-          sum + Math.round(parseDecimalQty(line.qtyStr) * line.unitPrice),
-        0,
-      ),
-    [materialLines],
+      materialLines.reduce((sum, line) => {
+        const sim = materialFifoSims.get(line.inventoryItemId);
+        return sum + (sim?.totalCogs ?? 0);
+      }, 0),
+    [materialLines, materialFifoSims],
   );
 
   const miscCostTotal = useMemo(
@@ -905,21 +948,30 @@ export function OrdersClient({
                           transition={{ duration: 0.18 }}
                           className="mt-1.5 space-y-1 overflow-hidden rounded-xl border border-pale-pink/70 bg-blush-canvas/60 px-3 py-2 text-[11px]"
                         >
-                          {order.usages.map((u) => (
-                            <li
-                              key={u.id}
-                              className="flex items-center justify-between gap-2 text-burgundy-dark"
-                            >
-                              <span className="min-w-0 truncate tabular-nums">
-                                {formatQty(u.qtyUsed)} {u.unit} {u.materialName}
-                              </span>
-                              <span className="shrink-0 font-semibold tabular-nums">
-                                {formatIDR(
-                                  Math.round(u.qtyUsed * u.unitPriceSnapshot),
-                                )}
-                              </span>
-                            </li>
-                          ))}
+                          {order.usages.map((u) => {
+                            const unitShort =
+                              INVENTORY_UNIT_SHORT[u.unit as InventoryUnit] ??
+                              u.unit;
+                            return (
+                              <li
+                                key={u.id}
+                                className="flex items-center justify-between gap-2 text-burgundy-dark"
+                              >
+                                <span className="min-w-0 truncate tabular-nums">
+                                  {u.materialName} · {formatQty(u.qtyUsed)}{" "}
+                                  {unitShort} @{formatIDR(u.unitPriceSnapshot)}
+                                  {u.batchDateSnapshot
+                                    ? ` (${formatShortIndoDate(u.batchDateSnapshot)})`
+                                    : ""}
+                                </span>
+                                <span className="shrink-0 font-semibold tabular-nums">
+                                  {formatIDR(
+                                    Math.round(u.qtyUsed * u.unitPriceSnapshot),
+                                  )}
+                                </span>
+                              </li>
+                            );
+                          })}
                           {order.miscCostItems.map((item, idx) => (
                             <li
                               key={`${item.label}-${idx}`}
@@ -1289,7 +1341,7 @@ export function OrdersClient({
               )}
             </div>
 
-            {inventoryOptions.length > 0 ? (
+            {sortedInventoryOptions.length > 0 ? (
               <div className="flex items-center gap-1.5">
                 <select
                   value={pickerMaterialId}
@@ -1297,12 +1349,15 @@ export function OrdersClient({
                   aria-label="Pilih bahan dari stok"
                   className="h-10 min-w-0 flex-1 rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs text-burgundy-dark outline-none focus:border-rose-gold"
                 >
-                  {inventoryOptions.map((inv) => {
+                  {sortedInventoryOptions.map((inv) => {
                     const unitShort = INVENTORY_UNIT_SHORT[inv.unit];
+                    const fifoLabel = inv.oldestBatchDate
+                      ? `FIFO ${formatShortIndoDate(inv.oldestBatchDate)} · `
+                      : "";
                     return (
                       <option key={inv.id} value={inv.id}>
-                        {inv.name} · {formatIDR(inv.unitPrice)}/{unitShort}{" "}
-                        (Sisa {formatQty(inv.stockQty)} {unitShort})
+                        {inv.name} — {fifoLabel}@{formatIDR(inv.unitPrice)}/
+                        {unitShort} (Sisa {formatQty(inv.stockQty)} {unitShort})
                       </option>
                     );
                   })}
@@ -1323,12 +1378,18 @@ export function OrdersClient({
               </p>
             )}
 
-            {/* Selected material lines with Fraction Quick-Chips */}
+            {/* Selected material lines with Live Multi-Batch Auto-FIFO Preview & Fraction Quick-Chips */}
             {materialLines.length > 0 && (
               <div className="space-y-2">
                 {materialLines.map((line) => {
                   const qtyNum = parseDecimalQty(line.qtyStr);
-                  const lineCost = Math.round(qtyNum * line.unitPrice);
+                  const liveInv = inventoryById.get(line.inventoryItemId);
+                  const sim = materialFifoSims.get(line.inventoryItemId);
+                  const lineCost = sim?.totalCogs ?? 0;
+                  const slices = sim?.slices ?? [];
+                  const firstSlice = slices[0] ?? null;
+                  const oldestDate =
+                    firstSlice?.purchasedDate ?? liveInv?.oldestBatchDate ?? null;
                   const unitShort = INVENTORY_UNIT_SHORT[line.unit];
                   const exceedsStock = qtyNum > line.stockQty;
 
@@ -1344,8 +1405,20 @@ export function OrdersClient({
                           </p>
                           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-plum tabular-nums">
                             <span>
-                              @{formatIDR(line.unitPrice)}/{unitShort}
+                              @
+                              {formatIDR(
+                                firstSlice?.unitPrice ?? line.unitPrice,
+                              )}
+                              /{unitShort}
                             </span>
+                            {oldestDate && (
+                              <>
+                                <span>·</span>
+                                <span className="font-semibold text-burgundy/85">
+                                  FIFO {formatShortIndoDate(oldestDate)}
+                                </span>
+                              </>
+                            )}
                             <span>·</span>
                             <span>
                               Sisa {formatQty(line.stockQty)} {unitShort}
@@ -1375,6 +1448,24 @@ export function OrdersClient({
                           </button>
                         </div>
                       </div>
+
+                      {/* Multi-Batch Auto-FIFO Breakdown Pill */}
+                      {slices.length > 1 && (
+                        <div className="mt-1.5 rounded-lg border border-rose-gold/30 bg-pale-pink/35 px-2 py-1 text-[10px] leading-snug text-burgundy-dark tabular-nums">
+                          <span className="font-bold text-burgundy">
+                            Auto-FIFO:{" "}
+                          </span>
+                          {slices
+                            .map((s) => {
+                              const dateTag = s.purchasedDate
+                                ? ` (${formatShortIndoDate(s.purchasedDate)})`
+                                : " (estimasi)";
+                              return `${formatQty(s.qtyUsed)} ${unitShort} @${formatIDR(s.unitPrice)}${dateTag}`;
+                            })
+                            .join(" + ")}{" "}
+                          = <strong className="font-bold">{formatIDR(lineCost)}</strong>
+                        </div>
+                      )}
 
                       {/* Fraction Quick-Chips + Decimal Qty Input */}
                       <div className="mt-2 flex flex-wrap items-center gap-1">
