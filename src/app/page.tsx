@@ -2,6 +2,7 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import Image from "next/image";
 import { AppShell } from "@/components/AppShell";
 import { DashboardBento } from "@/components/DashboardBento";
+import { DashboardStage } from "@/components/DashboardStage";
 import { LogoutButton } from "@/components/LogoutButton";
 import { PersonalHeroCard } from "@/components/PersonalHeroCard";
 import { getDb } from "@/db";
@@ -97,41 +98,47 @@ export default async function DashboardPage() {
 
   return (
     <AppShell>
-      {/* Clean Minimalist Top Bar */}
-      <header className="mb-4 flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Image
-            src="/images/logo.png"
-            alt="Logo Noura Bouquet"
-            width={38}
-            height={38}
-            priority
-            className="h-[38px] w-[38px] shrink-0 rounded-xl border border-pale-pink/80 object-cover shadow-sm"
+      <DashboardStage
+        header={
+          <header className="mb-3 flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="surface-ceramic h-10 w-10 shrink-0 overflow-hidden rounded-[14px] p-0.5">
+                <Image
+                  src="/images/logo.png"
+                  alt="Logo Noura Bouquet"
+                  width={40}
+                  height={40}
+                  priority
+                  className="h-full w-full rounded-[11px] object-cover"
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate font-serif text-[22px] font-semibold leading-none tracking-tight text-burgundy-dark">
+                  Noura Bouquet
+                </p>
+                <p className="mt-1 truncate text-[11px] font-medium text-muted-plum">
+                  {shortDate}
+                </p>
+              </div>
+            </div>
+            <LogoutButton />
+          </header>
+        }
+        hero={
+          <PersonalHeroCard
+            greeting={greeting}
+            initialProfile={{
+              displayName: profile.displayName,
+              subtitle: profile.subtitle,
+              noteText: profile.noteText,
+              quoteText: profile.quoteText,
+              avatarData: profile.avatarData,
+            }}
+            initialBudgetName={budget?.name ?? "Modal Awal"}
+            initialAmount={initialAmount}
+            totalSpent={totalSpent}
           />
-          <div className="min-w-0">
-            <p className="truncate font-serif text-[21px] font-semibold leading-none text-burgundy-dark">
-              Noura Bouquet
-            </p>
-            <p className="mt-1 truncate text-[11px] font-medium text-muted-plum">
-              {shortDate}
-            </p>
-          </div>
-        </div>
-        <LogoutButton />
-      </header>
-
-      <PersonalHeroCard
-        greeting={greeting}
-        initialProfile={{
-          displayName: profile.displayName,
-          subtitle: profile.subtitle,
-          noteText: profile.noteText,
-          quoteText: profile.quoteText,
-          avatarData: profile.avatarData,
-        }}
-        initialBudgetName={budget?.name ?? "Modal Awal"}
-        initialAmount={initialAmount}
-        totalSpent={totalSpent}
+        }
       />
 
       <DashboardBento

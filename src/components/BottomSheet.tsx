@@ -1,8 +1,15 @@
 "use client";
 
-import { AnimatePresence, m } from "framer-motion";
+import {
+  AnimatePresence,
+  m,
+  useDragControls,
+  type PanInfo,
+} from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { useDockVisibility } from "./DockVisibilityContext";
 
 type BottomSheetProps = {
   open: boolean;
@@ -19,9 +26,18 @@ export function BottomSheet({
   subtitle,
   children,
 }: BottomSheetProps) {
+  const [mounted, setMounted] = useState(false);
+  const dragControls = useDragControls();
+  const { registerSheetOpen } = useDockVisibility();
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
 
+    const releaseDock = registerSheetOpen();
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
@@ -33,12 +49,24 @@ export function BottomSheet({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
+      releaseDock();
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open, onClose, registerSheetOpen]);
 
-  return (
+  const handleDragEnd = (
+    _event: MouseEvent | TouchEvent | PointerEvent,
+    info: PanInfo,
+  ) => {
+    if (info.offset.y > 105 || info.velocity.y > 420) {
+      onClose();
+    }
+  };
+
+  if (!mounted) return null;
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <m.div
@@ -47,7 +75,7 @@ export function BottomSheet({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-burgundy-dark/28 px-2 pb-2 backdrop-blur-[3px]"
+          className="fixed inset-0 z-[999] flex items-end justify-center bg-[#22060B]/60 px-2.5 pb-2.5 backdrop-blur-md"
           onClick={onClose}
           role="dialog"
           aria-modal="true"
@@ -55,40 +83,53 @@ export function BottomSheet({
         >
           <m.div
             key="sheet-panel"
-            initial={{ y: 44, opacity: 0.6, scale: 0.98 }}
+            drag="y"
+            dragControls={dragControls}
+            dragListener={false}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0.08, bottom: 0.65 }}
+            onDragEnd={handleDragEnd}
+            initial={{ y: 56, opacity: 0.65, scale: 0.98 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 48, opacity: 0, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 380, damping: 32 }}
-            className="surface-card max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-[28px] px-5 pb-[calc(1.4rem+env(safe-area-inset-bottom))] pt-3"
+            exit={{ y: 72, opacity: 0, scale: 0.98 }}
+            transition={{ type: "spring", stiffness: 370, damping: 32 }}
+            className="surface-modal max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-[30px] px-5 pb-[calc(1.4rem+env(safe-area-inset-bottom))] pt-2.5 will-change-transform"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="mx-auto mb-3.5 h-1 w-10 rounded-full bg-pale-pink" />
+            <div
+              onPointerDown={(event) => dragControls.start(event)}
+              className="touch-none pb-3 pt-1"
+            >
+              <div className="mx-auto mb-3.5 h-1.5 w-11 rounded-full bg-rose-gold/45" />
 
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="font-serif text-[25px] font-semibold leading-tight text-burgundy-dark">
-                  {title}
-                </h2>
-                {subtitle && (
-                  <p className="mt-0.5 text-xs text-muted-plum">{subtitle}</p>
-                )}
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="font-serif text-[26px] font-semibold leading-tight text-burgundy-dark">
+                    {title}
+                  </h2>
+                  {subtitle && (
+                    <p className="mt-0.5 text-xs text-muted-plum">{subtitle}</p>
+                  )}
+                </div>
+                <m.button
+                  type="button"
+                  whileTap={{ scale: 0.92 }}
+                  transition={{ type: "spring", stiffness: 420, damping: 30 }}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={onClose}
+                  aria-label={`Tutup ${title}`}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-pale-pink bg-blush-canvas text-burgundy-dark"
+                >
+                  <X className="h-5 w-5" strokeWidth={1.8} />
+                </m.button>
               </div>
-              <m.button
-                type="button"
-                whileTap={{ scale: 0.93 }}
-                transition={{ type: "spring", stiffness: 420, damping: 30 }}
-                onClick={onClose}
-                aria-label={`Tutup ${title}`}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-pale-pink bg-blush-canvas text-burgundy-dark"
-              >
-                <X className="h-5 w-5" strokeWidth={1.8} />
-              </m.button>
             </div>
 
             {children}
           </m.div>
         </m.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

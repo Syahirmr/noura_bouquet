@@ -1,11 +1,17 @@
 "use client";
 
-import { LazyMotion, MotionConfig, domAnimation } from "framer-motion";
+import { LazyMotion, MotionConfig, domMax } from "framer-motion";
+import { DockVisibilityProvider } from "./DockVisibilityContext";
+import { NavDirectionProvider } from "./NavDirectionContext";
 
 export function MotionProvider({ children }: { children: React.ReactNode }) {
   return (
-    <LazyMotion features={domAnimation} strict>
-      <MotionConfig reducedMotion="user">{children}</MotionConfig>
+    <LazyMotion features={domMax} strict>
+      <MotionConfig reducedMotion="user">
+        <NavDirectionProvider>
+          <DockVisibilityProvider>{children}</DockVisibilityProvider>
+        </NavDirectionProvider>
+      </MotionConfig>
     </LazyMotion>
   );
 }

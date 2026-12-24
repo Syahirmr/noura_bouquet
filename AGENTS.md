@@ -48,3 +48,8 @@ ext.config.ts so orce-dynamic pages compile cleanly.
 1. **High Performance**: Always use LazyMotion + domAnimation (m.*) for framer-motion; animate GPU-only properties (	ransform, opacity); always client-compress user-uploaded images (<= 320x320 WebP/JPEG via <canvas>) before sending to API; keep Server Components as default.
 2. **Clean Architecture**: Keep components small, modular, strictly typed (zero ny), clear visual hierarchy for non-technical users, zero duplicate metrics.
 3. **Security First**: Validate every API payload with Zod v4; enforce auth in src/proxy.ts (JSON 401 for /api/*, redirect /pin for pages); reject image/svg+xml and enforce strict MIME + byte-size caps on uploaded image data URIs; never expose secrets to client bundles.
+
+## Phase 1.5 Learnings (DO NOT REGRESS)
+- NEVER place position: fixed docks, backdrops, or modals inside transformed or will-change-transform wrappers (	emplate.tsx, TiltCard, DashboardStage). Always render them via createPortal(..., document.body) with the 5-layer Z-stack (z-0 canvas, z-10 content, z-[90] speed-dial backdrop, z-[100] dock/rail, z-[999] center modals/sheets).
+- src/app/template.tsx must reset scroll to top on route entry and clear inline transform / will-change-transform after slide completion.
+- drizzle-orm/neon-http is stateless HTTP: do NOT use interactive db.transaction(...); execute sequential queries with proper Zod validation and cleanup on partial failure.

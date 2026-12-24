@@ -3,13 +3,16 @@
 import { m } from "framer-motion";
 import { Pencil, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
-import { formatCompactIDR, formatIDR } from "@/lib/format";
+import { formatCompactIDR } from "@/lib/format";
+import { BotanicalDivider, BotanicalHeroWatermark } from "./BotanicalMarks";
 import {
   BudgetManagerSheet,
   EditNoteSheet,
   EditProfileSheet,
   type HeroProfile,
 } from "./HeroSheets";
+import { SpringNumber } from "./SpringNumber";
+import { TiltCard } from "./TiltCard";
 
 type PersonalHeroCardProps = {
   greeting: string;
@@ -23,8 +26,8 @@ const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
 const DEFAULT_AVATAR = "/images/owner-avatar.jpg";
 const FALLBACK_AVATAR = "/images/logo.png";
 
-const RING_SIZE = 112;
-const RING_STROKE = 6;
+const RING_SIZE = 96;
+const RING_STROKE = 4.2;
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -55,6 +58,27 @@ export function PersonalHeroCard({
     setBudget({ name: initialBudgetName, initialAmount });
   }, [initialBudgetName, initialAmount]);
 
+  // Open Budget Manager modal when triggered by Speed-Dial Rail (same-page event or /?modal=budget)
+  useEffect(() => {
+    const handleOpenBudget = () => setBudgetSheetOpen(true);
+    window.addEventListener("noura:open-budget", handleOpenBudget);
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("modal") === "budget") {
+      setBudgetSheetOpen(true);
+      params.delete("modal");
+      const nextSearch = params.toString();
+      const cleanUrl = nextSearch
+        ? `${window.location.pathname}?${nextSearch}`
+        : window.location.pathname;
+      window.history.replaceState(null, "", cleanUrl);
+    }
+
+    return () => {
+      window.removeEventListener("noura:open-budget", handleOpenBudget);
+    };
+  }, []);
+
   const remainingBudget = budget.initialAmount - totalSpent;
   const usagePercent =
     budget.initialAmount > 0
@@ -73,53 +97,157 @@ export function PersonalHeroCard({
     <>
       <m.section
         aria-label="Profil dan Ringkasan Modal"
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-        className="surface-card relative mb-4 overflow-hidden rounded-[28px] p-5"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle at 86% 24%, rgba(243, 215, 220, 0.72) 0%, rgba(255, 255, 255, 0) 58%)",
-        }}
+        initial={{ opacity: 0, y: 12, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+        className="mb-3.5"
       >
-        <div className="relative z-10 flex items-end justify-between gap-3">
-          {/* Left column: greeting, displayName, Sisa Modal, Atur Modal CTA */}
-          <div className="min-w-0 flex-1 pt-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-plum">
-              {greeting}
-            </p>
+        <TiltCard className="surface-velvet overflow-hidden rounded-[28px] p-4 text-blush-canvas">
+          {/* Ambient botanical line-art watermark */}
+          <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -bottom-8 -right-6 h-48 w-48 text-piggy-pink/[0.11]" />
 
-            <m.button
-              type="button"
-              whileTap={{ scale: 0.97 }}
-              transition={SPRING_TAP}
-              onClick={() => setProfileSheetOpen(true)}
-              className="group mt-0.5 flex max-w-full items-center gap-1.5 text-left"
-              aria-label="Edit nama dan foto profil"
-            >
-              <span className="truncate font-serif text-[32px] font-semibold leading-[1.08] tracking-tight text-burgundy-dark">
-                {profile.displayName}
-              </span>
-              <Pencil
-                className="mt-1 h-3.5 w-3.5 shrink-0 text-rose-gold/80 transition-colors group-hover:text-burgundy"
-                strokeWidth={1.9}
-              />
-            </m.button>
+          {/* Top Asymmetric Row: Identity (Left) + Clear Portrait & Note Bubble (Right) */}
+          <div className="relative z-10 flex items-end justify-between gap-3">
+            {/* Left: Greeting + Editorial Display Name + Subtitle */}
+            <div className="min-w-0 flex-1 pb-1.5">
+              <p className="text-xs font-medium text-piggy-pink/80">
+                {greeting}
+              </p>
 
-            <p className="mt-1 truncate text-xs text-muted-plum">
-              {profile.subtitle}
-            </p>
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.97 }}
+                transition={SPRING_TAP}
+                onClick={() => setProfileSheetOpen(true)}
+                aria-label="Edit nama dan foto profil"
+                className="group mt-0.5 flex max-w-full items-center gap-1.5 text-left"
+              >
+                <span className="truncate font-serif text-[34px] font-semibold leading-[1.04] tracking-tight text-blush-canvas">
+                  {profile.displayName}
+                </span>
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blush-canvas/10 text-piggy-pink/85 transition-colors group-hover:bg-blush-canvas/20">
+                  <Pencil className="h-3 w-3" strokeWidth={2} />
+                </span>
+              </m.button>
 
-            <div className="mt-5">
-              <p className="text-[11px] font-medium text-muted-plum">
+              <p className="mt-1 truncate text-xs text-pale-pink/72">
+                {profile.subtitle}
+              </p>
+            </div>
+
+            {/* Right: Note Bubble perched cleanly ABOVE avatar + Crystal-Clear Avatar Jewel (ZERO face overlap) */}
+            <div className="flex w-[124px] shrink-0 flex-col items-center">
+              {/* IG/WA-style Floating Note Bubble */}
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                transition={SPRING_TAP}
+                onClick={() => setNoteSheetOpen(true)}
+                aria-label="Edit catatan hari ini"
+                className="surface-note-bubble animate-gentle-float relative z-20 mb-2.5 max-w-[130px] rounded-[16px] px-2.5 py-1.5 text-center"
+              >
+                <span
+                  className={`line-clamp-2 block text-[11px] font-medium leading-snug ${
+                    profile.noteText
+                      ? "text-burgundy-dark"
+                      : "italic text-muted-plum/80"
+                  }`}
+                >
+                  {profile.noteText || "Tulis catatan..."}
+                </span>
+                {/* Double-dot IG Notes speech tail pointing cleanly below bubble */}
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full border border-piggy-pink/60 bg-[#FFF9FA]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-2.5 left-[54%] h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#FFF9FA]/95"
+                />
+              </m.button>
+
+              {/* 82px Clear Owner Avatar inside Animated 96px SVG Ring — ZERO overlapping pills */}
+              <div className="relative flex h-[96px] w-[96px] items-center justify-center">
+                <svg
+                  width={RING_SIZE}
+                  height={RING_SIZE}
+                  viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
+                  className="-rotate-90"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient
+                      id="heroRingGrad"
+                      x1="0%"
+                      y1="0%"
+                      x2="100%"
+                      y2="100%"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor={isBudgetLow ? "#FFD0D9" : "#FCE7EB"}
+                      />
+                      <stop
+                        offset="100%"
+                        stopColor={isBudgetLow ? "#FF8BA0" : "#D98D9A"}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <circle
+                    cx={RING_SIZE / 2}
+                    cy={RING_SIZE / 2}
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke="rgba(243, 215, 220, 0.18)"
+                    strokeWidth={RING_STROKE}
+                  />
+                  <m.circle
+                    cx={RING_SIZE / 2}
+                    cy={RING_SIZE / 2}
+                    r={RING_RADIUS}
+                    fill="none"
+                    stroke="url(#heroRingGrad)"
+                    strokeWidth={RING_STROKE}
+                    strokeLinecap="round"
+                    strokeDasharray={RING_CIRCUMFERENCE}
+                    initial={{ strokeDashoffset: RING_CIRCUMFERENCE }}
+                    animate={{ strokeDashoffset: targetOffset }}
+                    transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+                  />
+                </svg>
+
+                <m.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={SPRING_TAP}
+                  onClick={() => setProfileSheetOpen(true)}
+                  aria-label="Ubah foto profil"
+                  className="absolute h-[82px] w-[82px] overflow-hidden rounded-full border-2 border-piggy-pink/75 bg-burgundy-dark shadow-lg"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={avatarSrc}
+                    alt={`Foto profil ${profile.displayName}`}
+                    onError={() => setAvatarFallback(true)}
+                    className="h-full w-full object-cover"
+                  />
+                </m.button>
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Metric Row: Sisa Modal (SpringNumber) + Tactile Satin CTA */}
+          <div className="relative z-10 mt-3.5 flex items-end justify-between gap-3 border-t border-pale-pink/15 pt-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-pale-pink/75">
                 Sisa Modal
               </p>
               <p
-                className={`mt-0.5 text-[29px] font-bold leading-none tracking-tight tabular-nums ${
-                  remainingBudget < 0 ? "text-danger-text" : "text-burgundy-dark"
+                className={`mt-1 text-[31px] font-bold leading-none tracking-tight ${
+                  remainingBudget < 0 ? "text-[#FFB3C1]" : "text-blush-canvas"
                 }`}
               >
-                {formatIDR(remainingBudget)}
+                <SpringNumber value={remainingBudget} />
               </p>
             </div>
 
@@ -128,116 +256,48 @@ export function PersonalHeroCard({
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
               onClick={() => setBudgetSheetOpen(true)}
-              className="mt-3.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-rose-gold/45 bg-card-white/95 px-4 text-xs font-semibold text-burgundy shadow-sm transition-colors hover:bg-pale-pink/30"
+              className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-burgundy-dark"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2} />
+              <SlidersHorizontal className="h-3.5 w-3.5" strokeWidth={2.2} />
               Atur Modal
             </m.button>
           </div>
 
-          {/* Right column: IG/WA note bubble + 96px Avatar inside SVG ring + floating micro-pills */}
-          <div className="relative flex w-[138px] shrink-0 flex-col items-center pb-3 pt-1">
-            {/* Floating IG/WA-style note bubble */}
-            <m.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              transition={SPRING_TAP}
-              onClick={() => setNoteSheetOpen(true)}
-              aria-label="Edit catatan hari ini"
-              className="surface-pill animate-gentle-float relative z-20 mb-2 max-w-[138px] rounded-[18px] px-3 py-1.5 text-center"
-            >
+          {/* Clean Frosted Status Strip (zero face overlap, zero duplicate Total Belanja) */}
+          <div className="relative z-10 mt-3 flex items-center justify-between gap-2 rounded-2xl border border-pale-pink/15 bg-blush-canvas/[0.07] px-3.5 py-2 backdrop-blur-sm">
+            <div className="flex items-center gap-2">
               <span
-                className={`line-clamp-2 block text-[11px] font-medium leading-snug ${
-                  profile.noteText
-                    ? "text-burgundy-dark"
-                    : "italic text-muted-plum/75"
+                className={`h-2 w-2 rounded-full ${
+                  isBudgetLow
+                    ? "bg-[#FF94A8] shadow-[0_0_8px_rgba(255,148,168,0.85)]"
+                    : "bg-[#8DE0B4] shadow-[0_0_8px_rgba(141,224,180,0.75)]"
                 }`}
-              >
-                {profile.noteText || "Tulis catatan..."}
-              </span>
-              {/* Subtle speech bubble tail */}
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-1.5 left-1/2 h-2.5 w-2.5 -translate-x-1/2 rotate-45 rounded-[2px] border-b border-r border-rose-gold/30 bg-card-white"
               />
-            </m.button>
-
-            {/* 96px Avatar wrapped in animated SVG progress ring */}
-            <div className="relative flex h-[112px] w-[112px] items-center justify-center">
-              <svg
-                width={RING_SIZE}
-                height={RING_SIZE}
-                viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-                className="-rotate-90"
-                aria-hidden="true"
-              >
-                <circle
-                  cx={RING_SIZE / 2}
-                  cy={RING_SIZE / 2}
-                  r={RING_RADIUS}
-                  fill="none"
-                  stroke="#F3D7DC"
-                  strokeWidth={RING_STROKE}
-                />
-                <m.circle
-                  cx={RING_SIZE / 2}
-                  cy={RING_SIZE / 2}
-                  r={RING_RADIUS}
-                  fill="none"
-                  stroke={isBudgetLow ? "#9E1C2E" : "#5B0F1B"}
-                  strokeWidth={RING_STROKE}
-                  strokeLinecap="round"
-                  strokeDasharray={RING_CIRCUMFERENCE}
-                  initial={{ strokeDashoffset: RING_CIRCUMFERENCE }}
-                  animate={{ strokeDashoffset: targetOffset }}
-                  transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-                />
-              </svg>
-
-              <m.button
-                type="button"
-                whileTap={{ scale: 0.94 }}
-                transition={SPRING_TAP}
-                onClick={() => setProfileSheetOpen(true)}
-                aria-label="Ubah foto profil"
-                className="absolute h-[96px] w-[96px] overflow-hidden rounded-full border-2 border-card-white bg-blush-canvas shadow-sm"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={avatarSrc}
-                  alt={`Foto profil ${profile.displayName}`}
-                  onError={() => setAvatarFallback(true)}
-                  className="h-full w-full object-cover"
-                />
-              </m.button>
-
-              {/* Micro-pill: % terpakai */}
-              <span
-                className={`surface-pill animate-gentle-float-delayed absolute -left-4 top-3 z-20 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
-                  isBudgetLow ? "text-danger-text" : "text-burgundy"
-                }`}
-              >
+              <span className="text-xs font-semibold text-blush-canvas tabular-nums">
                 {usagePercent}% terpakai
               </span>
-
-              {/* Micro-pill: Modal compact */}
-              <span className="surface-pill animate-gentle-float absolute -bottom-2 right-0 z-20 rounded-full px-2.5 py-0.5 text-[10px] font-semibold text-burgundy-dark tabular-nums">
-                Modal {formatCompactIDR(budget.initialAmount)}
+            </div>
+            <div className="text-right text-xs text-pale-pink/80 tabular-nums">
+              <span className="text-pale-pink/60">Modal </span>
+              <span className="font-semibold text-blush-canvas">
+                {formatCompactIDR(budget.initialAmount)}
               </span>
             </div>
           </div>
-        </div>
 
-        {/* Footer quote strip */}
-        {profile.quoteText && (
-          <div className="relative z-10 mt-4 border-t border-pale-pink/75 pt-3">
-            <p className="truncate text-center font-serif text-[15px] italic text-muted-plum">
-              &ldquo;{profile.quoteText}&rdquo;
-            </p>
-          </div>
-        )}
+          {/* Editorial Italic Quote Footer */}
+          {profile.quoteText && (
+            <div className="relative z-10 mt-2.5 flex flex-col items-center gap-1 pt-0.5">
+              <BotanicalDivider className="h-2.5 w-14 text-piggy-pink/60" />
+              <p className="max-w-full truncate text-center font-serif text-[14.5px] italic tracking-wide text-pale-pink/85">
+                &ldquo;{profile.quoteText}&rdquo;
+              </p>
+            </div>
+          )}
+        </TiltCard>
       </m.section>
 
+      {/* Portaled Center Modals (z-[999] on document.body — zero transform clipping) */}
       <EditNoteSheet
         open={noteSheetOpen}
         onClose={() => setNoteSheetOpen(false)}

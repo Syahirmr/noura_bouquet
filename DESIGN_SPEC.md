@@ -1,46 +1,32 @@
-# DESIGN_SPEC.md — Noura Bouquet v2 (Tactile Soft-2.5D Editorial)
+# DESIGN_SPEC.md — Noura Bouquet (Creative Art Direction Brief)
 
-## Core Aesthetic Direction
-Warm personal editorial studio app inspired by soft daylight bento dashboards—never cold, flat, or generic fintech AI-slop. Must feel personal, intuitive within 2 seconds for non-technical users, and native on mobile phones.
+## Creative Mandate (Anti-AI-Slop)
+You have FULL creative freedom to elevate Noura Bouquet from a flat generic template into an unforgettable, tactile, luxury floral-studio mobile app made for a real person (`Bebezaa.`).
+Do NOT build another timid "white card on pale white background with Lucide icons in pastel circles" dashboard. Think like a senior Apple Design Award / boutique editorial product designer.
 
-## Viewport & Layout
-- Mobile-first container: `max-w-md mx-auto min-h-[100dvh] pb-28` on soft daylight blush canvas.
-- Ambient Canvas Background: `#FCF8F9` layered with two ultra-subtle radial blush washes (`#F3D7DC` at ~35% opacity top-right and `#F5C7D0` at ~20% opacity bottom-left). Zero harsh banding.
+## Brand Palette Anchor (Use With Rich Contrast & Depth)
+- Pale Pink `#F3D7DC`, Piggy Pink `#F5C7D0`, Warm Rose Gold `#D98D9A`, Burgundy `#5B0F1B`, Dark Burgundy `#3E0911`, Warm Ivory/Blush `#FCF8F9`, Crisp White `#FFFFFF`.
+- Use real tonal contrast and atmospheric depth (e.g., rich Dark Burgundy velvet/satin hero centerpiece OR layered luminous glass/ceramic surfaces, subtle cotton-paper SVG noise texture, delicate custom botanical line-art watermarks, specular top-edge highlights, and deep realistic multi-layer shadows). Never use pure `#000000` or generic neon purple gradients.
 
-## Locked Color Palette
-- Canvas: `#FCF8F9` (Warm Blush White)
-- Elevated Card Surface: `#FFFFFF` (Pure White) with 1px border `rgba(217, 141, 154, 0.28)`
-- Soft 2.5D Card Shadow: `0 12px 32px -12px rgba(91, 15, 27, 0.09), 0 2px 8px -2px rgba(91, 15, 27, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.95)`
-- Ambient Glow / Soft Tint: `#F3D7DC` (Pale Pink)
-- Secondary Badge / Pill Fill: `#F5C7D0` (Piggy Pink)
-- Muted Border / Accent: `#D98D9A` (Warm Rose Gold)
-- Primary CTA / Active Accent: `#5B0F1B` (Burgundy) with subtle satin gradient `linear-gradient(135deg, #6B1322 0%, #3E0911 100%)`
-- Primary Text (NO pure `#000000`): `#3E0911` (Dark Burgundy)
-- Secondary Text: `#7A565D` (Muted Plum)
-- Positive/Profit: `#1F6E4A` on `#EAF6F0`; Low Budget/Alert: `#9E1C2E` on `#FDECEF`.
+## Tangible Motion & Spatial Feel (Must Be Felt & Seen)
+Make the app feel genuinely alive, responsive, and tactile at 60–120fps (GPU-only `transform`, `opacity`, `filter`/`clip-path` sparingly; respect `prefers-reduced-motion`):
+- Interactive 3D tactile tilt + subtle light-sheen/glare on the main Hero Card (pointer/touch-responsive perspective tilt with smooth spring return).
+- Animated spring number counters (`tabular-nums`) for primary currency metrics & animated SVG progress ring.
+- Scroll-linked spatial depth (`useScroll` + `useTransform`) so the header/hero responds smoothly as the user scrolls.
+- Real swipe-to-dismiss spring Bottom Sheets (`drag="y"` via `LazyMotion` with `domMax`) and fluid morphing Bottom Dock transitions.
+- Subtle ambient life (e.g., delicate botanical accent sway / luminous aura pulse) without causing visual noise or jank.
 
-## Typography
-- Brand / Greeting Name (`Bebezaa.`) / Quote: `Cormorant Garamond` (serif, italic for quote)
-- UI & Numbers: `Plus Jakarta Sans`
-- MANDATORY: `tabular-nums` on ALL IDR amounts and percentages.
-
-## Signature Component — Personal Hero Card
-- Asymmetric 2-part layout inside a soft 2.5D rounded-[28px] card with warm Pale Pink ambient radial glow:
-  - Left column: compact WIB greeting -> large serif display name (`Bebezaa.`, tappable to edit profile) -> soft role subtitle (`Noura Bouquet · Studio`) -> clear primary figure **Sisa Modal** (`Rp34.856`) + sleek pill button `Atur Modal`.
-  - Right column:
-    1. **IG/WA-Style Floating Note Bubble** perched gently above the avatar (max 60 chars, white pill with soft shadow & small bubble tail, tappable to edit note).
-    2. **Owner Avatar (`96px–104px`)** inside an animated **SVG Circular Progress Ring** (Burgundy `#5B0F1B` stroke on `#F3D7DC` track showing budget utilization) with subtle edit affordance on tap.
-    3. **1–2 airy floating micro-pills** anchored cleanly near the ring edge (e.g., `86% terpakai`, `Modal 250rb`) with soft depth shadow and subtle CSS float (2–3px, GPU only).
-  - Footer strip inside Hero: 1 delicate italic serif quote line.
-- ZERO DUPLICATE METRICS: Do NOT repeat Total Belanja (`Rp215.144`) inside the Hero Card; show it once in the 2-column Bento below (`Total Belanja` + `Laba Bersih`).
-
-## High-Performance Motion Rules (framer-motion)
-- MANDATORY: Wrap app in `<LazyMotion features={domAnimation} strict>` and use `m.*` components only.
-- GPU-only properties (`transform`, `opacity`, SVG `strokeDashoffset`). Respect `prefers-reduced-motion`.
-- Tactile press feedback (`whileTap={{ scale: 0.97 }}`) on cards & buttons with crisp spring (`stiffness: 420, damping: 30`).
-- Bottom Navigation: Floating translucent glass dock (`rounded-[26px]`, `backdrop-blur-xl`, soft 2.5D shadow) with `layoutId` spring active pill + elevated Burgundy gradient `+` center button.
-- Bottom Sheets: Smooth spring slide-up + backdrop fade, dismissible by backdrop tap or close button.
-
-## Anti-AI-Slop Constraints
-- FORBIDDEN: pure `#000000`, neon/purple gradients, WebGL/heavy 3D lag, parallax scroll jank, emoji spam in nav/headers, card-soup, tiny unreadable logo inside cramped circle.
-- Tap targets minimum `44px x 44px`.
+## Non-Negotiable UX & Engineering Guardrails
+1. **Zero Face Overlap:** Owner photo (`owner-avatar.jpg` / custom avatar) MUST stay crystal clear—never place floating badges or pills over the face. Keep the IG/WA-style tappable Note Bubble perched cleanly above/beside the avatar with breathing room.
+2. **Keyboard-Safe Bottom Nav:** Detect mobile virtual keyboard open (`window.visualViewport` shrink + input/textarea focus) and smoothly hide/slide down the Bottom Dock so it NEVER floats on top of the keyboard or covers forms.
+3. **2-Second Clarity for Non-Technical Users:** Immediate visual hierarchy (Sisa Modal, Total Belanja, Laba Bersih — zero duplicate figures).
+4. **High Performance & Self-Contained Assets:** Craft bespoke inline SVG botanical illustrations, textures, and micro-details locally. Do NOT hotlink unstable/heavy external image URLs or install heavy 3D WebGL libraries (Three.js). Keep `npm run build` fast and light.
+5. **Security & Existing Features Intact:** Preserve PIN Gate (`src/proxy.ts`), Zod v4 validation, `/api/profile` (compressed avatar/note/name), and `/api/budget` (top-up/set).
+## Signature Navigation — Curved-Notch Split Floating Dock
+- Layout: Floating Split Dock at bottom (`max-w-md` centered, keyboard-safe & sheet-safe):
+  1. Left/Main (`flex-1`): **4-Tab Curved-Notch Dock** (`Beranda`, `Belanja`, `Bahan`, `Order`) in rich **Dark Burgundy (`#3E0911`)**.
+  2. Right: Dedicated circular **Quick Action `+` Orb** (`56px`, satin Burgundy-to-Rose-Gold accent or matching dark burgundy tactile pill) opening the Quick Action Bottom Sheet.
+- Curved-Notch Mechanics (GPU-Only, Smooth Spring):
+  - Top edge of the Dark Burgundy dock has a smooth concave U-shaped cutout (transparent so canvas peeks through) that glides smoothly to the active tab position.
+  - Use a GPU-accelerated sliding wide SVG cutout (`translateX` inside `overflow-hidden rounded-[26px]`) synced with the floating circular **Active Orb** (`#F5C7D0` -> `#D98D9A` luminous blush-rose-gold fill, `#3E0911` crisp icon, soft glow) that pops slightly above the concave cradle with matching spring physics.
+  - Inactive icons inside the dark bar use soft Pale Pink (`rgba(243, 215, 220, 0.62)`) and elevate smoothly when selected.
