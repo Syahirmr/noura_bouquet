@@ -1,18 +1,23 @@
 "use client";
 
-import { m } from "framer-motion";
+import { m, useReducedMotion } from "framer-motion";
 import {
+  AlertTriangle,
+  Camera,
   Check,
   ChevronRight,
+  ImagePlus,
   Loader2,
   Plus,
   ReceiptText,
   ScanLine,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatDateID, formatIDR, getTodayWibIsoDate } from "@/lib/format";
+import { compressReceiptImage } from "@/lib/image-compress";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
 import { SpringNumber } from "./SpringNumber";
@@ -53,6 +58,28 @@ type DraftItemRow = {
   qtyStr: string;
 };
 
+type ScannedReceiptResponse = {
+  purchaseDate: string | null;
+  storeName: string | null;
+  paymentMethod: "Transfer" | "Cash" | null;
+  fundingSource: string | null;
+  discountAmount: number;
+  printedTotal: number | null;
+  items: {
+    name: string;
+    category: "material" | "fee";
+    totalPrice: number;
+    qty: number | null;
+  }[];
+  confidenceNote: string | null;
+};
+
+type AiReviewMeta = {
+  printedTotal: number | null;
+  confidenceNote: string | null;
+  sizeKb: number | null;
+};
+
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
 const DEFAULT_FUNDING_SUGGESTIONS = ["Jago Bebe", "Dana Mpit", "Tabungan"];
 
@@ -78,6 +105,8 @@ export function ExpensesClient({
   totalSpent,
 }: ExpensesClientProps) {
   const router = useRouter();
+  const prefersReducedMotion = useReducedMotion();
+
   const [selectedFunding, setSelectedFunding] = useState<string>("Semua");
   const [detailReceipt, setDetailReceipt] = useState<ExpenseReceiptDTO | null>(
     null,
@@ -87,9 +116,17 @@ export function ExpensesClient({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
-  const [showScanBanner, setShowScanBanner] = useState(false);
 
-  // Create form state
+  // Scanner modal state
+  const [scanOpen, setScanOpen] = useState(false);
+  const [scanStage, setScanStage] = useState<"idle" | "compressing" | "scanning">("idle");
+  const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
+  const [scanSizeKb, setScanSizeKb] = useState<number | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Create/review form state
   const [purchaseDate, setPurchaseDate] = useState(() => getTodayWibIsoDate());
   const [storeName, setStoreName] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"Transfer" | "Cash">(
@@ -102,10 +139,11 @@ export function ExpensesClient({
     createEmptyItemRow(1),
   ]);
   const [rowCounter, setRowCounter] = useState(2);
+  const [aiReviewMeta, setAiReviewMeta] = useState<AiReviewMeta | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const resetCreateForm = () => {
+  const resetCreateForm = useCallback(() => {
     setPurchaseDate(getTodayWibIsoDate());
     setStoreName("");
     setPaymentMethod("Transfer");
@@ -114,28 +152,43 @@ export function ExpensesClient({
     setNotes("");
     setRows([createEmptyItemRow(1)]);
     setRowCounter(2);
+    setAiReviewMeta(null);
     setFormError(null);
-  };
+  }, []);
 
-  // Auto-open modal on ?new=1 or custom event; show gentle Phase 3 note on ?scan=1
+  const openScannerModal = useCallback(() => {
+    setScanStage("idle");
+    setScanPreviewUrl(null);
+    setScanSizeKb(null);
+    setScanError(null);
+    setCreateOpen(false);
+    setScanOpen(true);
+  }, []);
+
+  // Auto-open create or scanner modal on query param or Speed-Dial custom events
   useEffect(() => {
-    const handleOpenEvent = () => {
+    const handleOpenExpense = () => {
       resetCreateForm();
+      setScanOpen(false);
       setCreateOpen(true);
     };
-    window.addEventListener("noura:open-expense", handleOpenEvent);
+    const handleOpenScan = () => {
+      openScannerModal();
+    };
+
+    window.addEventListener("noura:open-expense", handleOpenExpense);
+    window.addEventListener("noura:open-scan", handleOpenScan);
 
     const params = new URLSearchParams(window.location.search);
     let urlChanged = false;
-    if (params.get("new") === "1") {
+    if (params.get("scan") === "1") {
+      openScannerModal();
+      params.delete("scan");
+      urlChanged = true;
+    } else if (params.get("new") === "1") {
       resetCreateForm();
       setCreateOpen(true);
       params.delete("new");
-      urlChanged = true;
-    }
-    if (params.get("scan") === "1") {
-      setShowScanBanner(true);
-      params.delete("scan");
       urlChanged = true;
     }
     if (urlChanged) {
@@ -147,9 +200,10 @@ export function ExpensesClient({
     }
 
     return () => {
-      window.removeEventListener("noura:open-expense", handleOpenEvent);
+      window.removeEventListener("noura:open-expense", handleOpenExpense);
+      window.removeEventListener("noura:open-scan", handleOpenScan);
     };
-  }, []);
+  }, [openScannerModal, resetCreateForm]);
 
   const fundingFilters = useMemo(() => {
     const unique = new Set<string>();
@@ -191,13 +245,107 @@ export function ExpensesClient({
   const draftDiscount = parseNumericInput(discountStr);
   const draftTotal = Math.max(0, draftSubtotal - draftDiscount);
 
+  const printedTotalDiff =
+    aiReviewMeta && aiReviewMeta.printedTotal !== null
+      ? aiReviewMeta.printedTotal - draftTotal
+      : null;
+
+  const handleReceiptFileSelected = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setScanError(null);
+    setScanStage("compressing");
+
+    try {
+      const compressed = await compressReceiptImage(file);
+      setScanPreviewUrl(compressed.previewUrl);
+      setScanSizeKb(compressed.sizeKb);
+      setScanStage("scanning");
+
+      const res = await fetch("/api/receipts/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageBase64: compressed.base64,
+          mimeType: compressed.mimeType,
+        }),
+      });
+
+      const data = (await res.json().catch(() => null)) as {
+        scan?: ScannedReceiptResponse;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.scan) {
+        setScanError(
+          data?.error ?? "Gagal membaca struk dengan AI. Silakan coba lagi.",
+        );
+        setScanStage("idle");
+        return;
+      }
+
+      const scanned = data.scan;
+
+      // Populate review form — NEVER auto-save to database without user confirmation
+      setPurchaseDate(scanned.purchaseDate ?? getTodayWibIsoDate());
+      setStoreName(scanned.storeName ?? "");
+      setPaymentMethod(scanned.paymentMethod ?? "Transfer");
+      setFundingSource(scanned.fundingSource ?? "");
+      setDiscountStr(
+        scanned.discountAmount > 0 ? String(scanned.discountAmount) : "",
+      );
+      setNotes("");
+      setFormError(null);
+
+      if (scanned.items.length > 0) {
+        const nowStamp = Date.now();
+        setRows(
+          scanned.items.map((item, idx) => ({
+            key: `ai-${idx}-${nowStamp}`,
+            name: item.name,
+            category: item.category,
+            totalPriceStr: String(item.totalPrice),
+            qtyStr: item.qty && item.qty > 0 ? String(item.qty) : "",
+          })),
+        );
+        setRowCounter(scanned.items.length + 2);
+      } else {
+        setRows([createEmptyItemRow(1)]);
+        setRowCounter(2);
+      }
+
+      setAiReviewMeta({
+        printedTotal: scanned.printedTotal,
+        confidenceNote: scanned.confidenceNote,
+        sizeKb: compressed.sizeKb,
+      });
+
+      setScanStage("idle");
+      setScanOpen(false);
+      setCreateOpen(true);
+    } catch (err) {
+      setScanError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memproses foto struk. Coba pilih foto lain.",
+      );
+      setScanStage("idle");
+    }
+  };
+
   const handleAddRow = () => {
     setRows((prev) => [...prev, createEmptyItemRow(rowCounter)]);
     setRowCounter((c) => c + 1);
   };
 
   const handleRemoveRow = (key: string) => {
-    setRows((prev) => (prev.length > 1 ? prev.filter((r) => r.key !== key) : prev));
+    setRows((prev) =>
+      prev.length > 1 ? prev.filter((r) => r.key !== key) : prev,
+    );
   };
 
   const handleUpdateRow = (key: string, patch: Partial<DraftItemRow>) => {
@@ -305,58 +453,65 @@ export function ExpensesClient({
 
   return (
     <>
-      {showScanBanner && (
-        <div className="surface-ceramic mb-3.5 flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-piggy-pink/60 text-burgundy">
-              <ScanLine className="h-4 w-4" strokeWidth={2} />
-            </span>
-            <p className="text-xs leading-snug text-burgundy-dark">
-              <span className="font-semibold">Scan Struk AI</span> segera hadir
-              di Fase 3. Sementara catat manual dengan tombol di bawah.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowScanBanner(false)}
-            className="min-h-[44px] shrink-0 px-2 text-xs font-semibold text-burgundy"
-          >
-            Tutup
-          </button>
-        </div>
-      )}
+      {/* Hidden file inputs for Camera Capture & Gallery Upload */}
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        capture="environment"
+        onChange={(e) => void handleReceiptFileSelected(e)}
+        className="hidden"
+      />
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        onChange={(e) => void handleReceiptFileSelected(e)}
+        className="hidden"
+      />
 
-      {/* Velvet Summary Card */}
+      {/* Velvet Summary Card with Scan Struk AI + Catat Belanja CTAs */}
       <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4.5 text-blush-canvas">
         <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -bottom-10 -right-8 h-44 w-44 text-piggy-pink/[0.11]" />
 
-        <div className="relative z-10 flex items-end justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs text-pale-pink/75">{budgetName}</p>
-            <p className="mt-1 text-[30px] font-bold leading-none tracking-tight text-blush-canvas">
-              <SpringNumber value={totalSpent} />
-            </p>
-            <p className="mt-1.5 text-xs text-pale-pink/78 tabular-nums">
-              {receipts.length} struk · Sisa modal{" "}
-              <span className="font-semibold text-blush-canvas">
-                {formatIDR(remainingBudget)}
-              </span>
-            </p>
-          </div>
+        <div className="relative z-10">
+          <p className="text-xs text-pale-pink/75">{budgetName}</p>
+          <p className="mt-1 text-[30px] font-bold leading-none tracking-tight text-blush-canvas">
+            <SpringNumber value={totalSpent} />
+          </p>
+          <p className="mt-1.5 text-xs text-pale-pink/78 tabular-nums">
+            {receipts.length} struk · Sisa modal{" "}
+            <span className="font-semibold text-blush-canvas">
+              {formatIDR(remainingBudget)}
+            </span>
+          </p>
 
-          <m.button
-            type="button"
-            whileTap={{ scale: 0.95 }}
-            transition={SPRING_TAP}
-            onClick={() => {
-              resetCreateForm();
-              setCreateOpen(true);
-            }}
-            className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-burgundy-dark"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.3} />
-            Catat Belanja
-          </m.button>
+          <div className="mt-4 flex items-center gap-2.5">
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_TAP}
+              onClick={openScannerModal}
+              className="btn-rose-satin inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
+            >
+              <ScanLine className="h-4 w-4" strokeWidth={2.2} />
+              Scan Struk AI
+            </m.button>
+
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_TAP}
+              onClick={() => {
+                resetCreateForm();
+                setCreateOpen(true);
+              }}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full border border-piggy-pink/35 bg-blush-canvas/12 px-3.5 text-xs font-semibold text-blush-canvas backdrop-blur-sm"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.2} />
+              Catat Belanja
+            </m.button>
+          </div>
         </div>
       </section>
 
@@ -387,8 +542,9 @@ export function ExpensesClient({
       {selectedFunding !== "Semua" && (
         <div className="mb-2.5 flex items-center justify-between px-1 text-xs text-muted-plum">
           <span>
-            Filter: <strong className="text-burgundy-dark">{selectedFunding}</strong>{" "}
-            ({filteredReceipts.length} struk)
+            Filter:{" "}
+            <strong className="text-burgundy-dark">{selectedFunding}</strong> (
+            {filteredReceipts.length} struk)
           </span>
           <span className="font-semibold text-burgundy-dark tabular-nums">
             {formatIDR(filteredTotal)}
@@ -406,7 +562,8 @@ export function ExpensesClient({
             Belum ada struk belanja
           </p>
           <p className="mt-1 text-xs text-muted-plum">
-            Catat pembelian bahan pertamamu untuk melacak modal dan harga /pcs.
+            Scan foto struk dengan AI atau catat manual untuk melacak modal dan
+            harga /pcs.
           </p>
         </section>
       ) : (
@@ -466,6 +623,134 @@ export function ExpensesClient({
           ))}
         </div>
       )}
+
+      {/* Portaled AI Receipt Scanner Modal */}
+      <CenterModal
+        open={scanOpen}
+        onClose={() => {
+          if (scanStage === "idle") {
+            setScanOpen(false);
+          }
+        }}
+        title="Scan Struk AI"
+        subtitle="Foto struk kertas atau screenshot TikTok Shop, Shopee, & Tokopedia"
+      >
+        <div className="space-y-4">
+          {scanStage !== "idle" ? (
+            <div className="space-y-3">
+              <div className="relative mx-auto flex h-56 w-full items-center justify-center overflow-hidden rounded-[22px] border border-pale-pink bg-blush-canvas">
+                {scanPreviewUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={scanPreviewUrl}
+                    alt="Pratinjau struk yang sedang dipindai"
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <Loader2 className="h-8 w-8 animate-spin text-burgundy" />
+                )}
+
+                {/* GPU-only rose-gold scan beam shimmer */}
+                {!prefersReducedMotion && (
+                  <m.div
+                    aria-hidden="true"
+                    initial={{ y: "-110%" }}
+                    animate={{ y: "240%" }}
+                    transition={{
+                      repeat: Infinity,
+                      repeatType: "reverse",
+                      duration: 1.65,
+                      ease: "easeInOut",
+                    }}
+                    className="pointer-events-none absolute inset-x-0 top-0 h-16 will-change-transform"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(180deg, rgba(217,141,154,0) 0%, rgba(217,141,154,0.38) 50%, rgba(91,15,27,0.55) 52%, rgba(245,199,208,0) 100%)",
+                    }}
+                  />
+                )}
+
+                {scanSizeKb !== null && (
+                  <span className="absolute right-2.5 top-2.5 rounded-full bg-burgundy-dark/85 px-2.5 py-1 text-[10px] font-semibold text-blush-canvas tabular-nums backdrop-blur-sm">
+                    Terkompresi · {scanSizeKb} KB
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center justify-center gap-2 rounded-2xl border border-pale-pink bg-blush-canvas/85 px-4 py-3 text-xs font-semibold text-burgundy">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>
+                  {scanStage === "compressing"
+                    ? "Mengompresi foto struk..."
+                    : "Gemini AI sedang membaca item & harga..."}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-2.5">
+                <m.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_TAP}
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="surface-velvet flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-[22px] p-4 text-center text-blush-canvas"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-blush-canvas/15 text-piggy-pink">
+                    <Camera className="h-5 w-5" strokeWidth={1.9} />
+                  </span>
+                  <span className="text-xs font-semibold">Kamera HP</span>
+                  <span className="text-[10px] text-pale-pink/75">
+                    Foto struk langsung
+                  </span>
+                </m.button>
+
+                <m.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_TAP}
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="surface-ceramic flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-[22px] p-4 text-center text-burgundy-dark"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-piggy-pink/55 text-burgundy">
+                    <ImagePlus className="h-5 w-5" strokeWidth={1.9} />
+                  </span>
+                  <span className="text-xs font-semibold">
+                    Galeri / Screenshot
+                  </span>
+                  <span className="text-[10px] text-muted-plum">
+                    JPG, PNG, atau WebP
+                  </span>
+                </m.button>
+              </div>
+
+              <p className="rounded-2xl border border-pale-pink/80 bg-blush-canvas/75 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-plum">
+                Hasil scan akan selalu masuk ke form{" "}
+                <strong className="text-burgundy-dark">Catat Belanja</strong>{" "}
+                terlebih dulu agar bisa kamu cek &amp; koreksi sebelum disimpan.
+              </p>
+
+              {scanError && (
+                <p className="rounded-2xl bg-danger-bg px-3.5 py-2.5 text-xs font-medium text-danger-text">
+                  {scanError}
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setScanOpen(false);
+                  resetCreateForm();
+                  setCreateOpen(true);
+                }}
+                className="min-h-[44px] w-full rounded-2xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy"
+              >
+                Input Manual Saja
+              </button>
+            </>
+          )}
+        </div>
+      </CenterModal>
 
       {/* Portaled Detail Modal */}
       <CenterModal
@@ -608,14 +893,69 @@ export function ExpensesClient({
         )}
       </CenterModal>
 
-      {/* Portaled Catat Belanja Modal */}
+      {/* Portaled Catat Belanja (Manual & AI Review) Modal */}
       <CenterModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Catat Belanja"
+        title={aiReviewMeta ? "Cek Hasil Scan Struk" : "Catat Belanja"}
         subtitle="Harga satuan /pcs dihitung otomatis dari qty"
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
+          {/* AI Scan Shortcut or Human-in-the-Loop Review Banner */}
+          {aiReviewMeta ? (
+            <div className="space-y-2">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-rose-gold/40 bg-pale-pink/45 px-3.5 py-2.5 text-xs text-burgundy-dark">
+                <Sparkles
+                  className="mt-0.5 h-4 w-4 shrink-0 text-burgundy"
+                  strokeWidth={2}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">
+                    Hasil Scan AI — cek &amp; koreksi sebelum simpan
+                  </p>
+                  {aiReviewMeta.confidenceNote && (
+                    <p className="mt-0.5 text-[11px] text-muted-plum">
+                      {aiReviewMeta.confidenceNote}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={openScannerModal}
+                  className="shrink-0 rounded-full border border-rose-gold/40 bg-card-white px-2.5 py-1 text-[10px] font-semibold text-burgundy"
+                >
+                  Scan Ulang
+                </button>
+              </div>
+
+              {printedTotalDiff !== null && printedTotalDiff !== 0 ? (
+                <div className="flex items-start gap-2 rounded-2xl bg-danger-bg px-3.5 py-2.5 text-[11px] font-semibold text-danger-text tabular-nums">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    Total tercetak di struk ({formatIDR(aiReviewMeta.printedTotal ?? 0)})
+                    selisih {formatIDR(Math.abs(printedTotalDiff))} dari hitungan
+                    item ({formatIDR(draftTotal)}). Cek diskon atau biaya admin.
+                  </span>
+                </div>
+              ) : printedTotalDiff === 0 ? (
+                <div className="flex items-center gap-1.5 rounded-full bg-profit-bg px-3 py-1.5 text-[11px] font-semibold text-profit-text tabular-nums">
+                  <Check className="h-3.5 w-3.5" strokeWidth={2.3} />
+                  Total cocok dengan struk tercetak (
+                  {formatIDR(aiReviewMeta.printedTotal ?? 0)})
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={openScannerModal}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-gold/45 bg-pale-pink/35 px-3.5 text-xs font-semibold text-burgundy transition-colors active:bg-pale-pink/55"
+            >
+              <ScanLine className="h-4 w-4" strokeWidth={2} />
+              Scan dari Foto / Galeri dengan AI
+            </button>
+          )}
+
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label

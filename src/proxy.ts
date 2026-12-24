@@ -4,7 +4,7 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (pathname === "/api/auth/pin") {
+  if (pathname === "/api/auth/pin" || pathname === "/offline") {
     return NextResponse.next();
   }
 
@@ -30,6 +30,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|icons/|images/|favicon\\.ico|manifest\\.webmanifest|apple-touch-icon\\.png).*)",
+    "/((?!_next/static|_next/image|icons/|images/|favicon\\.ico|manifest\\.webmanifest|apple-touch-icon\\.png|sw\\.js|offline).*)",
   ],
 };

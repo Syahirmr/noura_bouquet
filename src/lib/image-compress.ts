@@ -104,3 +104,97 @@ export async function compressAvatarImage(
     URL.revokeObjectURL(objectUrl);
   }
 }
+
+const MAX_RECEIPT_SOURCE_BYTES = 25 * 1024 * 1024;
+const RECEIPT_MAX_EDGE = 1400;
+const RECEIPT_SOFT_LIMIT_BYTES = 1_200_000; // 1.2 MB
+const RECEIPT_HARD_LIMIT_BYTES = 1_800_000; // 1.8 MB
+
+export type CompressedReceiptResult = {
+  base64: string;
+  mimeType: "image/jpeg";
+  previewUrl: string;
+  sizeKb: number;
+};
+
+export async function compressReceiptImage(
+  file: File,
+): Promise<CompressedReceiptResult> {
+  const lowerName = file.name.toLowerCase();
+  if (
+    !file.type.startsWith("image/") ||
+    file.type === "image/svg+xml" ||
+    lowerName.endsWith(".svg")
+  ) {
+    throw new Error("Format tidak didukung. Pilih foto struk JPG, PNG, atau WebP.");
+  }
+
+  if (file.size > MAX_RECEIPT_SOURCE_BYTES) {
+    throw new Error("Ukuran file gambar maksimal 25 MB.");
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(objectUrl);
+    if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+      throw new Error("Dimensi gambar struk tidak valid.");
+    }
+
+    const longestEdge = Math.max(img.naturalWidth, img.naturalHeight);
+    const scale =
+      longestEdge > RECEIPT_MAX_EDGE ? RECEIPT_MAX_EDGE / longestEdge : 1;
+    const targetWidth = Math.max(1, Math.round(img.naturalWidth * scale));
+    const targetHeight = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Browser tidak mendukung kompresi gambar.");
+    }
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, targetWidth, targetHeight);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+    let dataUri = canvas.toDataURL("image/jpeg", 0.82);
+    let bytes = estimateBase64Bytes(dataUri);
+
+    if (bytes > RECEIPT_SOFT_LIMIT_BYTES) {
+      dataUri = canvas.toDataURL("image/jpeg", 0.68);
+      bytes = estimateBase64Bytes(dataUri);
+    }
+
+    if (bytes > RECEIPT_HARD_LIMIT_BYTES) {
+      dataUri = canvas.toDataURL("image/jpeg", 0.54);
+      bytes = estimateBase64Bytes(dataUri);
+    }
+
+    const commaIdx = dataUri.indexOf(",");
+    const base64 = commaIdx !== -1 ? dataUri.slice(commaIdx + 1) : "";
+
+    if (
+      !base64 ||
+      bytes > RECEIPT_HARD_LIMIT_BYTES ||
+      !/^[A-Za-z0-9+/=]+$/.test(base64)
+    ) {
+      throw new Error(
+        "Ukuran foto struk masih terlalu besar setelah kompresi. Coba ambil foto ulang lebih dekat.",
+      );
+    }
+
+    const sizeKb = Math.max(1, Math.round(bytes / 1024));
+    return {
+      base64,
+      mimeType: "image/jpeg",
+      previewUrl: dataUri,
+      sizeKb,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}

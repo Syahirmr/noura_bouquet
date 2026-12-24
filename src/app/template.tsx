@@ -1,8 +1,7 @@
 "use client";
 
-import { m, useReducedMotion } from "framer-motion";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import { getTabIndex, useNavDirection } from "@/components/NavDirectionContext";
 
 export default function AppTemplate({
@@ -12,13 +11,6 @@ export default function AppTemplate({
 }) {
   const pathname = usePathname();
   const { direction } = useNavDirection();
-  const prefersReducedMotion = useReducedMotion();
-
-  const isTabRoute = getTabIndex(pathname) !== -1;
-  const shouldSlide = !prefersReducedMotion && isTabRoute && direction !== 0;
-
-  const [settled, setSettled] = useState(!shouldSlide);
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!window.location.hash) {
@@ -26,28 +18,15 @@ export default function AppTemplate({
     }
   }, [pathname]);
 
-  useEffect(() => {
-    if (settled && wrapperRef.current) {
-      wrapperRef.current.style.transform = "";
-    }
-  }, [settled]);
+  const isTabRoute = getTabIndex(pathname) !== -1;
 
-  if (!shouldSlide) {
+  // On SSR and initial hard load, direction is always 0 -> renders plain <div> (zero hydration mismatch)
+  if (!isTabRoute || direction === 0) {
     return <div>{children}</div>;
   }
 
-  return (
-    <m.div
-      ref={wrapperRef}
-      initial={{ opacity: 0, x: direction * 22 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
-      onAnimationComplete={() => {
-        setSettled(true);
-      }}
-      className={settled ? undefined : "will-change-transform"}
-    >
-      {children}
-    </m.div>
-  );
+  const enterClass =
+    direction > 0 ? "animate-route-right" : "animate-route-left";
+
+  return <div className={enterClass}>{children}</div>;
 }

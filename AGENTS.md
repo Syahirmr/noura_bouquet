@@ -51,5 +51,6 @@ ext.config.ts so orce-dynamic pages compile cleanly.
 
 ## Phase 1.5 Learnings (DO NOT REGRESS)
 - NEVER place position: fixed docks, backdrops, or modals inside transformed or will-change-transform wrappers (	emplate.tsx, TiltCard, DashboardStage). Always render them via createPortal(..., document.body) with the 5-layer Z-stack (z-0 canvas, z-10 content, z-[90] speed-dial backdrop, z-[100] dock/rail, z-[999] center modals/sheets).
+- Keep `BottomNav` mounted once in `src/app/layout.tsx` (never inside `template.tsx` or `AppShell`) so its portal and `ResizeObserver` never remount on tab switches.
 - src/app/template.tsx must reset scroll to top on route entry and clear inline transform / will-change-transform after slide completion.
 - drizzle-orm/neon-http is stateless HTTP: do NOT use interactive db.transaction(...); execute sequential queries with proper Zod validation and cleanup on partial failure.

@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
+import { BottomNav } from "@/components/BottomNav";
 import { MotionProvider } from "@/components/MotionProvider";
+import { PwaRegister } from "@/components/PwaRegister";
 import "./globals.css";
 
 const cormorantGaramond = Cormorant_Garamond({
@@ -22,6 +24,11 @@ export const metadata: Metadata = {
   title: "Noura Bouquet — Operasional & Keuangan",
   description:
     "Dasbor operasional, pencatatan belanja bahan, dan laba bersih order Noura Bouquet.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Noura",
+  },
   icons: {
     icon: "/icons/icon-192.png",
     apple: "/apple-touch-icon.png",
@@ -29,7 +36,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#FCF8F9",
+  themeColor: "#3E0911",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -51,8 +58,12 @@ export default function RootLayout({
           className="paper-grain pointer-events-none fixed inset-0 z-0"
         />
         <div className="relative z-10">
-          <MotionProvider>{children}</MotionProvider>
+          <MotionProvider>
+            {children}
+            <BottomNav />
+          </MotionProvider>
         </div>
+        <PwaRegister />
       </body>
     </html>
   );

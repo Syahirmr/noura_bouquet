@@ -37,7 +37,7 @@ type SpeedDialAction = {
   badge?: string;
   icon: typeof Home;
   href?: string;
-  onAction?: "budget" | "expense" | "order";
+  onAction?: "budget" | "expense" | "order" | "scan";
 };
 
 // Ordered top-to-bottom so the most frequent daily actions sit nearest the + thumb
@@ -45,9 +45,8 @@ const SPEED_DIAL_ACTIONS: SpeedDialAction[] = [
   {
     id: "scan",
     label: "Scan Struk AI",
-    badge: "Segera",
     icon: ScanLine,
-    href: "/expenses?scan=1",
+    onAction: "scan",
   },
   {
     id: "expense",
@@ -92,8 +91,14 @@ export function BottomNav() {
   const router = useRouter();
   const [railOpen, setRailOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
   const dockRef = useRef<HTMLDivElement | null>(null);
   const [dockWidth, setDockWidth] = useState(304);
+
+  const isExcludedRoute =
+    pathname === "/pin" ||
+    pathname.startsWith("/pin/") ||
+    pathname === "/offline";
 
   const isKeyboardOpen = useKeyboardOpen();
   const { openSheetCount } = useDockVisibility();
@@ -103,6 +108,11 @@ export function BottomNav() {
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Clear optimistic pending tab once route commit finishes
+  useEffect(() => {
+    setPendingHref(null);
+  }, [pathname]);
 
   // Collapse speed-dial rail on route change, keyboard open, or modal open
   useEffect(() => {
@@ -123,7 +133,7 @@ export function BottomNav() {
 
   // Measure left 4-tab pill width cleanly across all mobile viewports
   useEffect(() => {
-    if (!mounted) return;
+    if (!mounted || isExcludedRoute) return;
     const el = dockRef.current;
     if (!el) return;
 
@@ -144,7 +154,7 @@ export function BottomNav() {
     const observer = new ResizeObserver(updateWidth);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [mounted]);
+  }, [mounted, isExcludedRoute]);
 
   const handleSpeedAction = useCallback(
     (action: SpeedDialAction) => {
@@ -153,6 +163,7 @@ export function BottomNav() {
         if (pathname === "/") {
           window.dispatchEvent(new CustomEvent("noura:open-budget"));
         } else {
+          setPendingHref("/");
           prepareNavigation("/");
           router.push("/?modal=budget");
         }
@@ -163,6 +174,7 @@ export function BottomNav() {
         if (pathname === "/expenses") {
           window.dispatchEvent(new CustomEvent("noura:open-expense"));
         } else {
+          setPendingHref("/expenses");
           prepareNavigation("/expenses");
           router.push("/expenses?new=1");
         }
@@ -173,13 +185,29 @@ export function BottomNav() {
         if (pathname === "/orders") {
           window.dispatchEvent(new CustomEvent("noura:open-order"));
         } else {
+          setPendingHref("/orders");
           prepareNavigation("/orders");
           router.push("/orders?new=1");
         }
         return;
       }
 
+      if (action.onAction === "scan") {
+        if (pathname === "/expenses") {
+          window.dispatchEvent(new CustomEvent("noura:open-scan"));
+        } else {
+          setPendingHref("/expenses");
+          prepareNavigation("/expenses");
+          router.push("/expenses?scan=1");
+        }
+        return;
+      }
+
       if (action.href) {
+        const cleanHref = action.href.split("?")[0] || "/";
+        if (cleanHref !== pathname) {
+          setPendingHref(cleanHref);
+        }
         prepareNavigation(action.href);
         router.push(action.href);
       }
@@ -187,8 +215,11 @@ export function BottomNav() {
     [pathname, prepareNavigation, router],
   );
 
+  const effectivePath = pendingHref ?? pathname;
   const activeIndexRaw = NAV_ITEMS.findIndex((item) =>
-    item.href === "/" ? pathname === "/" : pathname.startsWith(item.href),
+    item.href === "/"
+      ? effectivePath === "/"
+      : effectivePath.startsWith(item.href),
   );
   const activeIndex = activeIndexRaw === -1 ? 0 : activeIndexRaw;
   const activeTab = NAV_ITEMS[activeIndex];
@@ -197,7 +228,7 @@ export function BottomNav() {
   const colWidth = dockWidth / NAV_ITEMS.length;
   const activeCenterX = (activeIndex + 0.5) * colWidth;
 
-  if (!mounted) return null;
+  if (!mounted || isExcludedRoute) return null;
 
   return createPortal(
     <>
@@ -304,10 +335,14 @@ export function BottomNav() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
                     tabIndex={isDockHidden ? -1 : 0}
                     aria-current={active ? "page" : undefined}
                     onClick={() => {
                       setRailOpen(false);
+                      if (item.href !== pathname) {
+                        setPendingHref(item.href);
+                      }
                       prepareNavigation(item.href);
                     }}
                     className="group relative flex h-full min-h-[44px] flex-col items-center justify-center"
