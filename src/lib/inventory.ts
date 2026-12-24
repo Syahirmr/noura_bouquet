@@ -1,6 +1,12 @@
 import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { inventoryItems, receiptItems, type InventoryItem } from "@/db/schema";
+import {
+  inventoryCategories,
+  inventoryItems,
+  receiptItems,
+  type InventoryCategoryRow,
+  type InventoryItem,
+} from "@/db/schema";
 
 export type InventoryCategory =
   | "bunga"
@@ -131,6 +137,62 @@ export function inferInventoryUnit(name: string): InventoryUnit {
   }
 
   return "pcs";
+}
+
+export const DEFAULT_INVENTORY_CATEGORIES: {
+  slug: InventoryCategory;
+  label: string;
+  sortOrder: number;
+}[] = [
+  { slug: "bunga", label: "Bunga", sortOrder: 1 },
+  { slug: "kertas", label: "Kertas", sortOrder: 2 },
+  { slug: "pita", label: "Pita", sortOrder: 3 },
+  { slug: "peralatan", label: "Peralatan", sortOrder: 4 },
+  { slug: "lainnya", label: "Lainnya", sortOrder: 99 },
+];
+
+export function slugifyCategory(label: string): string {
+  const base = label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 32)
+    .replace(/-+$/g, "");
+  return base;
+}
+
+export function formatCategoryFallbackLabel(slug: string): string {
+  const builtin =
+    INVENTORY_CATEGORY_LABELS[slug as InventoryCategory];
+  if (builtin) return builtin;
+  return slug
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+export async function getOrSeedCategories(): Promise<InventoryCategoryRow[]> {
+  const db = getDb();
+  const existing = await db
+    .select()
+    .from(inventoryCategories)
+    .orderBy(asc(inventoryCategories.sortOrder), asc(inventoryCategories.id));
+
+  if (existing.length > 0) {
+    return existing;
+  }
+
+  await db
+    .insert(inventoryCategories)
+    .values(DEFAULT_INVENTORY_CATEGORIES)
+    .onConflictDoNothing({ target: inventoryCategories.slug });
+
+  return db
+    .select()
+    .from(inventoryCategories)
+    .orderBy(asc(inventoryCategories.sortOrder), asc(inventoryCategories.id));
 }
 
 export async function syncInventoryFromReceiptsIfEmpty(): Promise<void> {

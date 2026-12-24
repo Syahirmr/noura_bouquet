@@ -5,10 +5,9 @@ import { ChevronRight, Package } from "lucide-react";
 import Link from "next/link";
 import { formatDateID, formatIDR } from "@/lib/format";
 import {
+  formatCategoryFallbackLabel,
   formatQty,
-  INVENTORY_CATEGORY_LABELS,
   INVENTORY_UNIT_SHORT,
-  type InventoryCategory,
   type InventoryUnit,
 } from "@/lib/inventory";
 import { BloomProfitEmblem, BouquetTagEmblem } from "./BotanicalMarks";
@@ -26,7 +25,7 @@ export type BentoReceiptItem = {
 export type BentoStockItem = {
   id: number;
   name: string;
-  category: InventoryCategory;
+  category: string;
   unit: InventoryUnit;
   stockQty: number;
   minStock: number;
@@ -232,7 +231,7 @@ export function DashboardBento({
                         </p>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span className="text-[11px] text-muted-plum">
-                            {INVENTORY_CATEGORY_LABELS[item.category]}
+                            {formatCategoryFallbackLabel(item.category)}
                           </span>
                           {isEmpty ? (
                             <span className="rounded-full bg-danger-bg px-2 py-0.5 text-[10px] font-semibold text-danger-text">

@@ -4,35 +4,44 @@ import { m } from "framer-motion";
 import {
   AlertTriangle,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Loader2,
   Package,
+  Pencil,
   Plus,
   Search,
+  Settings2,
   Trash2,
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatIDR } from "@/lib/format";
 import {
+  formatCategoryFallbackLabel,
   formatQty,
   inferInventoryCategory,
   inferInventoryUnit,
-  INVENTORY_CATEGORY_LABELS,
-  INVENTORY_CATEGORY_LIST,
   INVENTORY_UNIT_SHORT,
   INVENTORY_UNITS,
   roundQty,
-  type InventoryCategory,
   type InventoryUnit,
 } from "@/lib/inventory";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
 
+export type InventoryCategoryDTO = {
+  id: number;
+  slug: string;
+  label: string;
+  sortOrder: number;
+};
+
 export type InventoryItemDTO = {
   id: number;
   name: string;
-  category: InventoryCategory;
+  category: string;
   unit: InventoryUnit;
   stockQty: number;
   minStock: number;
@@ -43,8 +52,9 @@ export type InventoryItemDTO = {
   updatedAt: string;
 };
 
-type CategoryFilter = "all" | InventoryCategory;
+type CategoryFilter = "all" | string;
 type StatusFilterMode = "all" | "low" | "newest" | "most";
+type PageSizeOption = 10 | 20 | 50 | "all";
 
 const STATUS_MODES: { id: StatusFilterMode; label: string }[] = [
   { id: "all", label: "Semua" },
@@ -53,6 +63,14 @@ const STATUS_MODES: { id: StatusFilterMode; label: string }[] = [
   { id: "most", label: "Terbanyak" },
 ];
 
+const PAGE_SIZE_OPTIONS: { value: PageSizeOption; label: string }[] = [
+  { value: 10, label: "10" },
+  { value: 20, label: "20" },
+  { value: 50, label: "50" },
+  { value: "all", label: "Semua" },
+];
+
+const PAGE_SIZE_STORAGE_KEY = "noura_stok_page_size";
 const QUICK_DELTAS = [-1, -0.5, 0.5, 1, 10] as const;
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
 
@@ -80,17 +98,84 @@ function sanitizeDecimalTyping(raw: string): string {
   );
 }
 
-export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
+type MaterialsClientProps = {
+  items: InventoryItemDTO[];
+  categories: InventoryCategoryDTO[];
+};
+
+export function MaterialsClient({ items, categories }: MaterialsClientProps) {
   const router = useRouter();
 
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   const [statusMode, setStatusMode] = useState<StatusFilterMode>("all");
 
-  // Create Modal state
+  // Pagination state (SSR-safe default 10; localStorage restored strictly inside useEffect)
+  const [pageSize, setPageSize] = useState<PageSizeOption>(10);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY);
+      if (saved === "10") setPageSize(10);
+      else if (saved === "20") setPageSize(20);
+      else if (saved === "50") setPageSize(50);
+      else if (saved === "all") setPageSize("all");
+    } catch {
+      // Ignore storage access errors in restricted webviews
+    }
+  }, []);
+
+  const handleSelectPageSize = (nextSize: PageSizeOption) => {
+    setPageSize(nextSize);
+    setCurrentPage(1);
+    try {
+      window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(nextSize));
+    } catch {
+      // Ignore storage write errors
+    }
+  };
+
+  // Reset to page 1 whenever filters or query change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, categoryFilter, statusMode]);
+
+  // Dynamic category label lookup
+  const categoryLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cat of categories) {
+      map.set(cat.slug, cat.label);
+    }
+    return map;
+  }, [categories]);
+
+  const getCategoryLabel = (slug: string): string =>
+    categoryLabelMap.get(slug) ?? formatCategoryFallbackLabel(slug);
+
+  const categoryUsageCount = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+      counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    }
+    return counts;
+  }, [items]);
+
+  // Category Manager Modal state
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [newCatLabel, setNewCatLabel] = useState("");
+  const [catAdding, setCatAdding] = useState(false);
+  const [renamingCatId, setRenamingCatId] = useState<number | null>(null);
+  const [renameCatDraft, setRenameCatDraft] = useState("");
+  const [catBusyId, setCatBusyId] = useState<number | null>(null);
+  const [catError, setCatError] = useState<string | null>(null);
+
+  // Create Stock Modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [cName, setCName] = useState("");
-  const [cCategory, setCCategory] = useState<InventoryCategory>("bunga");
+  const [cCategory, setCCategory] = useState<string>(
+    categories[0]?.slug ?? "bunga",
+  );
   const [cCategoryTouched, setCCategoryTouched] = useState(false);
   const [cUnit, setCUnit] = useState<InventoryUnit>("pcs");
   const [cUnitTouched, setCUnitTouched] = useState(false);
@@ -103,10 +188,10 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
   const [cSaving, setCSaving] = useState(false);
   const [cError, setCError] = useState<string | null>(null);
 
-  // Manage/Edit Modal state
+  // Manage/Edit Stock Modal state
   const [editingItem, setEditingItem] = useState<InventoryItemDTO | null>(null);
   const [eName, setEName] = useState("");
-  const [eCategory, setECategory] = useState<InventoryCategory>("lainnya");
+  const [eCategory, setECategory] = useState<string>("lainnya");
   const [eUnit, setEUnit] = useState<InventoryUnit>("pcs");
   const [eStockStr, setEStockStr] = useState("0");
   const [eMinStockStr, setEMinStockStr] = useState("5");
@@ -121,7 +206,7 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
 
   const resetCreateForm = () => {
     setCName("");
-    setCCategory("bunga");
+    setCCategory(categories[0]?.slug ?? "lainnya");
     setCCategoryTouched(false);
     setCUnit("pcs");
     setCUnitTouched(false);
@@ -160,8 +245,6 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
     }
     return {
       totalKinds: items.length,
-      emptyCount,
-      lowCount,
       alertCount: emptyCount + lowCount,
     };
   }, [items]);
@@ -176,9 +259,12 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
         return false;
       }
       if (!q) return true;
+      const catLabel = (
+        categoryLabelMap.get(item.category) ??
+        formatCategoryFallbackLabel(item.category)
+      ).toLowerCase();
       return (
-        item.name.toLowerCase().includes(q) ||
-        INVENTORY_CATEGORY_LABELS[item.category].toLowerCase().includes(q)
+        item.name.toLowerCase().includes(q) || catLabel.includes(q)
       );
     });
 
@@ -198,7 +284,31 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
     }
 
     return list;
-  }, [items, query, categoryFilter, statusMode]);
+  }, [items, query, categoryFilter, statusMode, categoryLabelMap]);
+
+  const totalFiltered = filteredItems.length;
+  const totalPages =
+    pageSize === "all" ? 1 : Math.max(1, Math.ceil(totalFiltered / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const visibleItems = useMemo(() => {
+    if (pageSize === "all") return filteredItems;
+    const start = (safePage - 1) * pageSize;
+    return filteredItems.slice(start, start + pageSize);
+  }, [filteredItems, pageSize, safePage]);
+
+  const rangeStart =
+    totalFiltered === 0
+      ? 0
+      : pageSize === "all"
+        ? 1
+        : (safePage - 1) * pageSize + 1;
+  const rangeEnd =
+    totalFiltered === 0
+      ? 0
+      : pageSize === "all"
+        ? totalFiltered
+        : Math.min(totalFiltered, safePage * pageSize);
 
   // Live auto-calculated unit price for Create modal
   const cStockNum = parseDecimalInput(cStockStr);
@@ -212,7 +322,12 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
   const handleCreateNameChange = (val: string) => {
     setCName(val);
     if (val.trim().length >= 2) {
-      if (!cCategoryTouched) setCCategory(inferInventoryCategory(val));
+      if (!cCategoryTouched) {
+        const inferred = inferInventoryCategory(val);
+        if (categoryLabelMap.has(inferred)) {
+          setCCategory(inferred);
+        }
+      }
       if (!cUnitTouched) setCUnit(inferInventoryUnit(val));
     }
   };
@@ -367,6 +482,103 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
     }
   };
 
+  // Custom Category CRUD handlers
+  const handleAddCategory = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const label = newCatLabel.trim();
+    if (!label) {
+      setCatError("Nama kategori wajib diisi.");
+      return;
+    }
+
+    setCatAdding(true);
+    setCatError(null);
+    try {
+      const res = await fetch("/api/inventory/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setCatError(data?.error ?? "Gagal menambah kategori.");
+        return;
+      }
+
+      setNewCatLabel("");
+      router.refresh();
+    } catch {
+      setCatError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setCatAdding(false);
+    }
+  };
+
+  const handleRenameCategory = async (catId: number) => {
+    const label = renameCatDraft.trim();
+    if (!label) {
+      setCatError("Nama kategori tidak boleh kosong.");
+      return;
+    }
+
+    setCatBusyId(catId);
+    setCatError(null);
+    try {
+      const res = await fetch(`/api/inventory/categories/${catId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setCatError(data?.error ?? "Gagal mengubah nama kategori.");
+        return;
+      }
+
+      setRenamingCatId(null);
+      setRenameCatDraft("");
+      router.refresh();
+    } catch {
+      setCatError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setCatBusyId(null);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: InventoryCategoryDTO) => {
+    if (cat.slug === "lainnya") return;
+    setCatBusyId(cat.id);
+    setCatError(null);
+    try {
+      const res = await fetch(`/api/inventory/categories/${cat.id}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setCatError(data?.error ?? "Gagal menghapus kategori.");
+        return;
+      }
+
+      if (categoryFilter === cat.slug) {
+        setCategoryFilter("all");
+      }
+      router.refresh();
+    } catch {
+      setCatError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setCatBusyId(null);
+    }
+  };
+
   return (
     <>
       {/* Velvet Inventory Summary Bar */}
@@ -433,8 +645,8 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
         )}
       </div>
 
-      {/* Category Filter Pills */}
-      <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto pb-1">
+      {/* Dynamic Category Filter Pills + Manage Categories Pill */}
+      <div className="scrollbar-rose mb-2 flex items-center gap-1.5 overflow-x-auto pb-1.5">
         <m.button
           type="button"
           whileTap={{ scale: 0.95 }}
@@ -448,30 +660,47 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
         >
           Semua
         </m.button>
-        {INVENTORY_CATEGORY_LIST.map((cat) => {
-          const active = categoryFilter === cat;
+
+        {categories.map((cat) => {
+          const active = categoryFilter === cat.slug;
           return (
             <m.button
-              key={cat}
+              key={cat.id}
               type="button"
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
-              onClick={() => setCategoryFilter(cat)}
+              onClick={() => setCategoryFilter(cat.slug)}
               className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
                 active
                   ? "btn-burgundy text-blush-canvas"
                   : "surface-ceramic text-muted-plum"
               }`}
             >
-              {INVENTORY_CATEGORY_LABELS[cat]}
+              {cat.label}
             </m.button>
           );
         })}
+
+        <m.button
+          type="button"
+          whileTap={{ scale: 0.95 }}
+          transition={SPRING_TAP}
+          onClick={() => {
+            setCatError(null);
+            setRenamingCatId(null);
+            setCatModalOpen(true);
+          }}
+          aria-label="Atur kategori stok"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy"
+        >
+          <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
+          Kategori
+        </m.button>
       </div>
 
       {/* Stock Status / Sort Pills */}
-      <div className="mb-3.5 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="scrollbar-rose flex items-center gap-1.5 overflow-x-auto pb-1.5">
           {STATUS_MODES.map((mode) => {
             const active = statusMode === mode.id;
             return (
@@ -490,13 +719,13 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
             );
           })}
         </div>
-        <span className="shrink-0 text-[11px] font-medium text-muted-plum tabular-nums">
-          {filteredItems.length} item
+        <span className="shrink-0 pb-1 text-[11px] font-medium text-muted-plum tabular-nums">
+          {totalFiltered} item
         </span>
       </div>
 
-      {/* Excel-Aligned Ceramic Table */}
-      {filteredItems.length === 0 ? (
+      {/* Excel-Aligned Ceramic Table + Configurable Pagination Footer */}
+      {totalFiltered === 0 ? (
         <section className="surface-ceramic rounded-[26px] p-6 text-center">
           <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-piggy-pink/55 text-burgundy">
             <Package className="h-6 w-6" strokeWidth={1.8} />
@@ -525,7 +754,7 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
 
           {/* Aligned Data Rows */}
           <div className="divide-y divide-burgundy/[0.07]">
-            {filteredItems.map((item) => {
+            {visibleItems.map((item) => {
               const isEmpty = item.stockQty <= 0;
               const isLow = !isEmpty && item.stockQty <= item.minStock;
               const unitShort = INVENTORY_UNIT_SHORT[item.unit];
@@ -537,14 +766,14 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
                   onClick={() => openEditModal(item)}
                   className="grid min-h-[58px] w-full grid-cols-[minmax(0,1.55fr)_0.75fr_0.95fr_0.9fr] items-center gap-1.5 px-3.5 py-2.5 text-left transition-colors active:bg-pale-pink/35"
                 >
-                  {/* Col 1: Bahan + tiny category + alert badge */}
+                  {/* Col 1: Bahan + dynamic category label + alert badge */}
                   <div className="min-w-0 pr-1">
                     <p className="truncate text-xs font-semibold text-burgundy-dark">
                       {item.name}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-1">
                       <span className="rounded-full bg-blush-canvas px-1.5 py-0.5 text-[9.5px] font-medium text-muted-plum">
-                        {INVENTORY_CATEGORY_LABELS[item.category]}
+                        {getCategoryLabel(item.category)}
                       </span>
                       {isEmpty ? (
                         <span className="rounded-full bg-danger-bg px-1.5 py-0.5 text-[9.5px] font-semibold text-danger-text">
@@ -589,8 +818,221 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
               );
             })}
           </div>
+
+          {/* Compact Table Footer: Row-Limit Selector + Pagination */}
+          <div className="space-y-2.5 border-t border-burgundy/10 bg-blush-canvas/70 px-3.5 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-muted-plum">
+                Baris
+              </span>
+              <div className="flex items-center gap-1">
+                {PAGE_SIZE_OPTIONS.map((opt) => {
+                  const active = pageSize === opt.value;
+                  return (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      onClick={() => handleSelectPageSize(opt.value)}
+                      className={`min-h-[30px] rounded-full px-2.5 text-[11px] font-semibold tabular-nums transition-colors ${
+                        active
+                          ? "bg-burgundy text-blush-canvas shadow-sm"
+                          : "border border-pale-pink bg-card-white text-muted-plum"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-muted-plum tabular-nums">
+                Menampilkan {rangeStart}–{rangeEnd} dari {totalFiltered} bahan
+              </p>
+
+              {pageSize !== "all" && totalPages > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    aria-label="Halaman sebelumnya"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-pale-pink bg-card-white text-burgundy disabled:opacity-35"
+                  >
+                    <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
+                  </button>
+                  <span className="px-1 text-[11px] font-semibold text-burgundy-dark tabular-nums">
+                    Hal {safePage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() =>
+                      setCurrentPage((p) => Math.min(totalPages, p + 1))
+                    }
+                    aria-label="Halaman berikutnya"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-pale-pink bg-card-white text-burgundy disabled:opacity-35"
+                  >
+                    <ChevronRight className="h-4 w-4" strokeWidth={2.2} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </section>
       )}
+
+      {/* Portaled Atur Kategori Stok Modal */}
+      <CenterModal
+        open={catModalOpen}
+        onClose={() => {
+          setCatModalOpen(false);
+          setRenamingCatId(null);
+          setCatError(null);
+        }}
+        title="Atur Kategori Stok"
+        subtitle="Tambah, ubah nama, atau hapus kategori sesuai kebutuhan studio"
+      >
+        <div className="space-y-4">
+          <form onSubmit={handleAddCategory} className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={32}
+              value={newCatLabel}
+              onChange={(e) => setNewCatLabel(e.target.value)}
+              placeholder="Misal: Dried Flower, Box Kado"
+              className="h-11 flex-1 rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+            />
+            <m.button
+              type="submit"
+              whileTap={{ scale: 0.95 }}
+              transition={SPRING_TAP}
+              disabled={catAdding}
+              className="btn-burgundy inline-flex h-11 shrink-0 items-center gap-1 rounded-2xl px-4 text-xs font-semibold text-blush-canvas disabled:opacity-60"
+            >
+              {catAdding ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plus className="h-4 w-4" strokeWidth={2.2} />
+              )}
+              Tambah
+            </m.button>
+          </form>
+
+          {catError && (
+            <p className="rounded-2xl bg-danger-bg px-3.5 py-2 text-xs font-medium text-danger-text">
+              {catError}
+            </p>
+          )}
+
+          <ul className="divide-y divide-burgundy/[0.07] rounded-2xl border border-pale-pink/80 bg-blush-canvas/65">
+            {categories.map((cat) => {
+              const count = categoryUsageCount.get(cat.slug) ?? 0;
+              const isDefaultLainnya = cat.slug === "lainnya";
+              const isRenaming = renamingCatId === cat.id;
+              const isBusy = catBusyId === cat.id;
+
+              return (
+                <li
+                  key={cat.id}
+                  className="flex min-h-[54px] items-center justify-between gap-2 px-3.5 py-2.5"
+                >
+                  {isRenaming ? (
+                    <div className="flex flex-1 items-center gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={renameCatDraft}
+                        onChange={(e) => setRenameCatDraft(e.target.value)}
+                        className="h-9 flex-1 rounded-xl border border-rose-gold bg-card-white px-2.5 text-xs font-semibold text-burgundy-dark outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleRenameCategory(cat.id)}
+                        aria-label="Simpan nama kategori"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-burgundy text-blush-canvas disabled:opacity-50"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-4 w-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setRenamingCatId(null)}
+                        aria-label="Batal ubah nama"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-pale-pink bg-card-white text-muted-plum"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold text-burgundy-dark">
+                            {cat.label}
+                          </span>
+                          {isDefaultLainnya && (
+                            <span className="rounded-full bg-pale-pink/70 px-2 py-0.5 text-[9.5px] font-semibold text-burgundy">
+                              Bawaan
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-plum tabular-nums">
+                          {count} bahan
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setRenamingCatId(cat.id);
+                            setRenameCatDraft(cat.label);
+                            setCatError(null);
+                          }}
+                          aria-label={`Ubah nama kategori ${cat.label}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-pale-pink bg-card-white text-burgundy"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+
+                        {!isDefaultLainnya && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleDeleteCategory(cat)}
+                            aria-label={`Hapus kategori ${cat.label}`}
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-danger-text/20 bg-danger-bg/65 text-danger-text disabled:opacity-50"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          <p className="text-[11px] leading-snug text-muted-plum">
+            Jika sebuah kategori dihapus, bahan di dalamnya otomatis dipindah ke{" "}
+            <strong className="text-burgundy-dark">Lainnya</strong> tanpa
+            menghapus data stok.
+          </p>
+        </div>
+      </CenterModal>
 
       {/* Portaled Kelola Stok Modal */}
       <CenterModal
@@ -675,16 +1117,19 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
                   <select
                     id="edit-inv-cat"
                     value={eCategory}
-                    onChange={(e) =>
-                      setECategory(e.target.value as InventoryCategory)
-                    }
+                    onChange={(e) => setECategory(e.target.value)}
                     className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
                   >
-                    {INVENTORY_CATEGORY_LIST.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {INVENTORY_CATEGORY_LABELS[cat]}
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.slug}>
+                        {cat.label}
                       </option>
                     ))}
+                    {!categoryLabelMap.has(eCategory) && (
+                      <option value={eCategory}>
+                        {formatCategoryFallbackLabel(eCategory)}
+                      </option>
+                    )}
                   </select>
                 </div>
 
@@ -920,14 +1365,14 @@ export function MaterialsClient({ items }: { items: InventoryItemDTO[] }) {
                 id="add-inv-cat"
                 value={cCategory}
                 onChange={(e) => {
-                  setCCategory(e.target.value as InventoryCategory);
+                  setCCategory(e.target.value);
                   setCCategoryTouched(true);
                 }}
                 className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
               >
-                {INVENTORY_CATEGORY_LIST.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {INVENTORY_CATEGORY_LABELS[cat]}
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.slug}>
+                    {cat.label}
                   </option>
                 ))}
               </select>

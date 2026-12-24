@@ -15,7 +15,11 @@ const patchInventorySchema = z
       .max(100, "Nama bahan maksimal 100 karakter.")
       .optional(),
     category: z
-      .enum(["bunga", "kertas", "pita", "peralatan", "lainnya"])
+      .string()
+      .trim()
+      .min(1, "Kategori tidak valid.")
+      .max(40, "Slug kategori maksimal 40 karakter.")
+      .regex(/^[a-z0-9-]+$/, "Format kategori tidak valid.")
       .optional(),
     unit: z
       .enum(["pcs", "lembar", "tangkai", "meter", "batang", "roll", "pack"])

@@ -49,14 +49,18 @@ export const receiptItems = pgTable("receipt_items", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const inventoryCategories = pgTable("inventory_categories", {
+  id: serial("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  label: text("label").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
 export const inventoryItems = pgTable("inventory_items", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
-  category: text("category", {
-    enum: ["bunga", "kertas", "pita", "peralatan", "lainnya"],
-  })
-    .notNull()
-    .default("lainnya"),
+  category: text("category").notNull().default("lainnya"),
   unit: text("unit", {
     enum: ["pcs", "lembar", "tangkai", "meter", "batang", "roll", "pack"],
   })
@@ -148,6 +152,9 @@ export type NewReceipt = typeof receipts.$inferInsert;
 
 export type ReceiptItem = typeof receiptItems.$inferSelect;
 export type NewReceiptItem = typeof receiptItems.$inferInsert;
+
+export type InventoryCategoryRow = typeof inventoryCategories.$inferSelect;
+export type NewInventoryCategoryRow = typeof inventoryCategories.$inferInsert;
 
 export type InventoryItem = typeof inventoryItems.$inferSelect;
 export type NewInventoryItem = typeof inventoryItems.$inferInsert;

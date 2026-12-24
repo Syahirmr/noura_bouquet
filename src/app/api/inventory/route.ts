@@ -13,7 +13,11 @@ const createInventorySchema = z.object({
     .min(1, "Nama bahan wajib diisi.")
     .max(100, "Nama bahan maksimal 100 karakter."),
   category: z
-    .enum(["bunga", "kertas", "pita", "peralatan", "lainnya"])
+    .string()
+    .trim()
+    .min(1, "Kategori wajib dipilih.")
+    .max(40, "Slug kategori maksimal 40 karakter.")
+    .regex(/^[a-z0-9-]+$/, "Format kategori tidak valid.")
     .default("lainnya"),
   unit: z
     .enum(["pcs", "lembar", "tangkai", "meter", "batang", "roll", "pack"])

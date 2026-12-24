@@ -3,11 +3,15 @@ import { AppShell } from "@/components/AppShell";
 import { LogoutButton } from "@/components/LogoutButton";
 import {
   MaterialsClient,
+  type InventoryCategoryDTO,
   type InventoryItemDTO,
 } from "@/components/MaterialsClient";
 import { getDb } from "@/db";
 import { inventoryItems } from "@/db/schema";
-import { syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
+import {
+  getOrSeedCategories,
+  syncInventoryFromReceiptsIfEmpty,
+} from "@/lib/inventory";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +19,22 @@ export default async function MaterialsPage() {
   await syncInventoryFromReceiptsIfEmpty();
 
   const db = getDb();
-  const rows = await db
-    .select()
-    .from(inventoryItems)
-    .orderBy(desc(inventoryItems.updatedAt), desc(inventoryItems.id));
+  const [categoryRows, itemRows] = await Promise.all([
+    getOrSeedCategories(),
+    db
+      .select()
+      .from(inventoryItems)
+      .orderBy(desc(inventoryItems.updatedAt), desc(inventoryItems.id)),
+  ]);
 
-  const items: InventoryItemDTO[] = rows.map((row) => ({
+  const categories: InventoryCategoryDTO[] = categoryRows.map((c) => ({
+    id: c.id,
+    slug: c.slug,
+    label: c.label,
+    sortOrder: c.sortOrder,
+  }));
+
+  const items: InventoryItemDTO[] = itemRows.map((row) => ({
     id: row.id,
     name: row.name,
     category: row.category,
@@ -48,7 +62,7 @@ export default async function MaterialsPage() {
         <LogoutButton />
       </header>
 
-      <MaterialsClient items={items} />
+      <MaterialsClient items={items} categories={categories} />
     </AppShell>
   );
 }
