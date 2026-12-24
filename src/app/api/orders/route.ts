@@ -1,11 +1,31 @@
-import { desc } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { orders } from "@/db/schema";
+import {
+  inventoryItems,
+  orderMaterialUsages,
+  orders,
+  type InventoryItem,
+  type OrderMaterialUsage,
+} from "@/db/schema";
+import { roundQty } from "@/lib/inventory";
+import { upsertBouquetRecipe } from "@/lib/recipes";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+const orderMaterialInputSchema = z.object({
+  inventoryItemId: z
+    .number()
+    .int("ID bahan tidak valid.")
+    .min(1, "ID bahan tidak valid."),
+  qtyUsed: z
+    .number()
+    .finite("Jumlah bahan tidak valid.")
+    .gt(0, "Jumlah pakai harus lebih dari 0.")
+    .max(100_000, "Jumlah pakai terlalu besar."),
+});
 
 const createOrderSchema = z.object({
   orderDate: z
@@ -30,7 +50,17 @@ const createOrderSchema = z.object({
     .number()
     .int("Estimasi HPP harus bilangan bulat.")
     .min(0, "Estimasi HPP tidak boleh negatif.")
-    .max(500_000_000, "Estimasi HPP terlalu besar."),
+    .max(500_000_000, "Estimasi HPP terlalu besar.")
+    .optional(),
+  recipeId: z.number().int().min(1).nullable().optional(),
+  miscCost: z
+    .number()
+    .int("Biaya pendukung harus bilangan bulat.")
+    .min(0, "Biaya pendukung tidak boleh negatif.")
+    .max(500_000_000, "Biaya pendukung terlalu besar.")
+    .default(0),
+  saveAsRecipe: z.boolean().default(false),
+  materials: z.array(orderMaterialInputSchema).max(50).optional(),
   status: z.enum(["pending", "done", "cancelled"]).default("pending"),
   notes: z
     .string()
@@ -43,12 +73,33 @@ const createOrderSchema = z.object({
 export async function GET() {
   try {
     const db = getDb();
-    const list = await db
-      .select()
-      .from(orders)
-      .orderBy(desc(orders.orderDate), desc(orders.id));
+    const [orderList, allUsages] = await Promise.all([
+      db
+        .select()
+        .from(orders)
+        .orderBy(desc(orders.orderDate), desc(orders.id)),
+      db
+        .select()
+        .from(orderMaterialUsages)
+        .orderBy(asc(orderMaterialUsages.id)),
+    ]);
 
-    return NextResponse.json({ orders: list });
+    const usagesByOrder = new Map<number, OrderMaterialUsage[]>();
+    for (const usage of allUsages) {
+      const list = usagesByOrder.get(usage.orderId);
+      if (list) {
+        list.push(usage);
+      } else {
+        usagesByOrder.set(usage.orderId, [usage]);
+      }
+    }
+
+    const data = orderList.map((order) => ({
+      ...order,
+      usages: usagesByOrder.get(order.id) ?? [],
+    }));
+
+    return NextResponse.json({ orders: data });
   } catch (err) {
     console.error("GET /api/orders failed:", err);
     return NextResponse.json(
@@ -83,27 +134,156 @@ export async function POST(request: NextRequest) {
   const normalizedNotes =
     input.notes && input.notes.length > 0 ? input.notes : null;
 
+  const db = getDb();
+
+  // Merge duplicate materials cleanly
+  const mergedMaterials = new Map<number, number>();
+  for (const m of input.materials ?? []) {
+    const prev = mergedMaterials.get(m.inventoryItemId) ?? 0;
+    mergedMaterials.set(m.inventoryItemId, roundQty(prev + m.qtyUsed));
+  }
+  const cleanMaterials = Array.from(mergedMaterials.entries())
+    .filter(([, qty]) => qty > 0)
+    .map(([inventoryItemId, qtyUsed]) => ({ inventoryItemId, qtyUsed }));
+
+  let matchedInventoryById = new Map<number, InventoryItem>();
+  if (cleanMaterials.length > 0) {
+    try {
+      const ids = cleanMaterials.map((m) => m.inventoryItemId);
+      const rows = await db
+        .select()
+        .from(inventoryItems)
+        .where(inArray(inventoryItems.id, ids));
+      matchedInventoryById = new Map(rows.map((r) => [r.id, r]));
+    } catch (err) {
+      console.error("POST /api/orders inventory lookup failed:", err);
+      return NextResponse.json(
+        { error: "Gagal memeriksa stok bahan." },
+        { status: 500 },
+      );
+    }
+  }
+
+  const usageSnapshots = cleanMaterials
+    .map((entry) => {
+      const inv = matchedInventoryById.get(entry.inventoryItemId);
+      if (!inv) return null;
+      return {
+        inventoryItemId: inv.id,
+        materialName: inv.name,
+        unit: inv.unit,
+        qtyUsed: entry.qtyUsed,
+        unitPriceSnapshot: inv.unitPrice,
+        currentStockQty: inv.stockQty,
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => row !== null);
+
+  const materialsCogs = usageSnapshots.reduce(
+    (sum, item) => sum + Math.round(item.qtyUsed * item.unitPriceSnapshot),
+    0,
+  );
+
+  const computedCogs = materialsCogs + input.miscCost;
+  const finalEstimatedCogs =
+    usageSnapshots.length > 0 &&
+    (input.estimatedCogs === undefined || input.estimatedCogs === 0)
+      ? computedCogs
+      : (input.estimatedCogs ?? computedCogs);
+
+  let insertedOrderId: number | null = null;
   try {
-    const db = getDb();
-    const [created] = await db
+    const [createdOrder] = await db
       .insert(orders)
       .values({
         orderDate: input.orderDate,
         customerName: input.customerName,
         bouquetName: input.bouquetName,
         sellingPrice: input.sellingPrice,
-        estimatedCogs: input.estimatedCogs,
+        estimatedCogs: finalEstimatedCogs,
+        recipeId: input.recipeId ?? null,
+        miscCost: input.miscCost,
         status: input.status,
         notes: normalizedNotes,
       })
       .returning();
 
+    insertedOrderId = createdOrder.id;
+
+    const shouldDeduct = input.status !== "cancelled";
+    let insertedUsages: OrderMaterialUsage[] = [];
+
+    if (usageSnapshots.length > 0) {
+      insertedUsages = await db
+        .insert(orderMaterialUsages)
+        .values(
+          usageSnapshots.map((snap) => ({
+            orderId: createdOrder.id,
+            inventoryItemId: snap.inventoryItemId,
+            materialName: snap.materialName,
+            unit: snap.unit,
+            qtyUsed: snap.qtyUsed,
+            unitPriceSnapshot: snap.unitPriceSnapshot,
+            stockDeducted: shouldDeduct,
+          })),
+        )
+        .returning();
+
+      if (shouldDeduct) {
+        const now = new Date();
+        for (const snap of usageSnapshots) {
+          const nextStock = roundQty(
+            Math.max(0, snap.currentStockQty - snap.qtyUsed),
+          );
+          await db
+            .update(inventoryItems)
+            .set({ stockQty: nextStock, updatedAt: now })
+            .where(eq(inventoryItems.id, snap.inventoryItemId));
+        }
+      }
+    }
+
+    // Optionally save bouquet recipe (best-effort after order & stock are persisted)
+    if (input.saveAsRecipe && usageSnapshots.length > 0) {
+      try {
+        const savedRecipe = await upsertBouquetRecipe({
+          name: input.bouquetName,
+          defaultSellingPrice: input.sellingPrice,
+          miscCost: input.miscCost,
+          notes: null,
+          items: usageSnapshots.map((s) => ({
+            inventoryItemId: s.inventoryItemId,
+            qtyUsed: s.qtyUsed,
+          })),
+        });
+        if (!createdOrder.recipeId) {
+          await db
+            .update(orders)
+            .set({ recipeId: savedRecipe.id })
+            .where(eq(orders.id, createdOrder.id));
+        }
+      } catch (recipeErr) {
+        console.error("POST /api/orders saveAsRecipe warning:", recipeErr);
+      }
+    }
+
     revalidatePath("/");
+    revalidatePath("/materials");
     revalidatePath("/orders");
 
-    return NextResponse.json({ order: created }, { status: 201 });
+    return NextResponse.json(
+      { order: { ...createdOrder, usages: insertedUsages } },
+      { status: 201 },
+    );
   } catch (err) {
     console.error("POST /api/orders failed:", err);
+    if (insertedOrderId !== null) {
+      try {
+        await db.delete(orders).where(eq(orders.id, insertedOrderId));
+      } catch (cleanupErr) {
+        console.error("POST /api/orders cleanup failed:", cleanupErr);
+      }
+    }
     return NextResponse.json(
       { error: "Gagal menyimpan order." },
       { status: 500 },

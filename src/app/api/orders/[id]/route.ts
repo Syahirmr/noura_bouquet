@@ -1,9 +1,10 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { orders } from "@/db/schema";
+import { inventoryItems, orderMaterialUsages, orders } from "@/db/schema";
+import { roundQty } from "@/lib/inventory";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -67,6 +68,84 @@ function parseOrderId(rawId: string): number | null {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+async function restoreOrderStock(orderId: number): Promise<void> {
+  const db = getDb();
+  const usagesToRestore = await db
+    .select()
+    .from(orderMaterialUsages)
+    .where(
+      and(
+        eq(orderMaterialUsages.orderId, orderId),
+        eq(orderMaterialUsages.stockDeducted, true),
+        isNotNull(orderMaterialUsages.inventoryItemId),
+      ),
+    );
+
+  const now = new Date();
+  for (const usage of usagesToRestore) {
+    if (usage.inventoryItemId === null) continue;
+    const [inv] = await db
+      .select({ id: inventoryItems.id, stockQty: inventoryItems.stockQty })
+      .from(inventoryItems)
+      .where(eq(inventoryItems.id, usage.inventoryItemId))
+      .limit(1);
+
+    if (inv) {
+      await db
+        .update(inventoryItems)
+        .set({
+          stockQty: roundQty(inv.stockQty + usage.qtyUsed),
+          updatedAt: now,
+        })
+        .where(eq(inventoryItems.id, inv.id));
+    }
+
+    await db
+      .update(orderMaterialUsages)
+      .set({ stockDeducted: false })
+      .where(eq(orderMaterialUsages.id, usage.id));
+  }
+}
+
+async function deductOrderStock(orderId: number): Promise<void> {
+  const db = getDb();
+  const usagesToDeduct = await db
+    .select()
+    .from(orderMaterialUsages)
+    .where(
+      and(
+        eq(orderMaterialUsages.orderId, orderId),
+        eq(orderMaterialUsages.stockDeducted, false),
+        isNotNull(orderMaterialUsages.inventoryItemId),
+      ),
+    );
+
+  const now = new Date();
+  for (const usage of usagesToDeduct) {
+    if (usage.inventoryItemId === null) continue;
+    const [inv] = await db
+      .select({ id: inventoryItems.id, stockQty: inventoryItems.stockQty })
+      .from(inventoryItems)
+      .where(eq(inventoryItems.id, usage.inventoryItemId))
+      .limit(1);
+
+    if (inv) {
+      await db
+        .update(inventoryItems)
+        .set({
+          stockQty: roundQty(Math.max(0, inv.stockQty - usage.qtyUsed)),
+          updatedAt: now,
+        })
+        .where(eq(inventoryItems.id, inv.id));
+    }
+
+    await db
+      .update(orderMaterialUsages)
+      .set({ stockDeducted: true })
+      .where(eq(orderMaterialUsages.id, usage.id));
+  }
+}
+
 export async function PATCH(request: NextRequest, context: RouteContext) {
   const { id: rawId } = await context.params;
   const orderId = parseOrderId(rawId);
@@ -125,20 +204,36 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
   try {
     const db = getDb();
-    const [updated] = await db
-      .update(orders)
-      .set(updates)
+    const [existing] = await db
+      .select()
+      .from(orders)
       .where(eq(orders.id, orderId))
-      .returning();
+      .limit(1);
 
-    if (!updated) {
+    if (!existing) {
       return NextResponse.json(
         { error: "Order tidak ditemukan." },
         { status: 404 },
       );
     }
 
+    const [updated] = await db
+      .update(orders)
+      .set(updates)
+      .where(eq(orders.id, orderId))
+      .returning();
+
+    const nextStatus = parsed.data.status;
+    if (nextStatus && nextStatus !== existing.status) {
+      if (nextStatus === "cancelled") {
+        await restoreOrderStock(orderId);
+      } else if (existing.status === "cancelled") {
+        await deductOrderStock(orderId);
+      }
+    }
+
     revalidatePath("/");
+    revalidatePath("/materials");
     revalidatePath("/orders");
 
     return NextResponse.json({ order: updated });
@@ -163,22 +258,32 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
 
   try {
     const db = getDb();
-    const [deleted] = await db
-      .delete(orders)
+    const [existing] = await db
+      .select({ id: orders.id })
+      .from(orders)
       .where(eq(orders.id, orderId))
-      .returning({ id: orders.id });
+      .limit(1);
 
-    if (!deleted) {
+    if (!existing) {
       return NextResponse.json(
         { error: "Order tidak ditemukan." },
         { status: 404 },
       );
     }
 
+    // Refund deducted studio stock before deleting the order
+    await restoreOrderStock(orderId);
+
+    const [deleted] = await db
+      .delete(orders)
+      .where(eq(orders.id, orderId))
+      .returning({ id: orders.id });
+
     revalidatePath("/");
+    revalidatePath("/materials");
     revalidatePath("/orders");
 
-    return NextResponse.json({ ok: true, id: deleted.id });
+    return NextResponse.json({ ok: true, id: deleted?.id ?? orderId });
   } catch (err) {
     console.error("DELETE /api/orders/[id] failed:", err);
     return NextResponse.json(

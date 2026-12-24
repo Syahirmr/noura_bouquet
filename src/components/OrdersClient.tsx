@@ -2,22 +2,43 @@
 
 import { AnimatePresence, m } from "framer-motion";
 import {
-  Calculator,
+  AlertTriangle,
+  BookOpen,
   Check,
   ChevronDown,
   ClipboardList,
   Loader2,
+  PackageCheck,
   Plus,
+  RotateCcw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDateID, formatIDR, getTodayWibIsoDate } from "@/lib/format";
+import {
+  formatQty,
+  INVENTORY_UNIT_SHORT,
+  roundQty,
+  type InventoryUnit,
+} from "@/lib/inventory";
+import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
 import { SpringNumber } from "./SpringNumber";
 
 export type OrderStatus = "pending" | "done" | "cancelled";
+
+export type OrderUsageDTO = {
+  id: number;
+  inventoryItemId: number | null;
+  materialName: string;
+  unit: string;
+  qtyUsed: number;
+  unitPriceSnapshot: number;
+  stockDeducted: boolean;
+};
 
 export type OrderDTO = {
   id: number;
@@ -26,33 +47,48 @@ export type OrderDTO = {
   bouquetName: string;
   sellingPrice: number;
   estimatedCogs: number;
+  recipeId: number | null;
+  miscCost: number;
   status: OrderStatus;
   notes: string | null;
+  usages: OrderUsageDTO[];
 };
 
-export type HppMaterialOption = {
+export type InventoryOptionDTO = {
   id: number;
   name: string;
+  unit: InventoryUnit;
+  stockQty: number;
   unitPrice: number;
-  storeName: string;
 };
 
 type OrdersClientProps = {
   orders: OrderDTO[];
-  materialOptions: HppMaterialOption[];
+  inventoryOptions: InventoryOptionDTO[];
+  recipes: RecipeWithLiveCogsDTO[];
 };
 
 type FilterStatus = "all" | OrderStatus;
 
-type CalcLine = {
-  key: string;
-  materialId: number;
+type SelectedMaterialLine = {
+  inventoryItemId: number;
   name: string;
+  unit: InventoryUnit;
   unitPrice: number;
-  qty: number;
+  stockQty: number;
+  qtyStr: string;
 };
 
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
+
+const FRACTION_CHIPS: { label: string; value: number }[] = [
+  { label: "¼", value: 0.25 },
+  { label: "½", value: 0.5 },
+  { label: "¾", value: 0.75 },
+  { label: "1", value: 1 },
+];
+
+const MISC_COST_CHIPS = [500, 1000, 2000] as const;
 
 const STATUS_META: Record<
   OrderStatus,
@@ -75,53 +111,132 @@ const STATUS_META: Record<
   },
 };
 
-function parseNumericInput(raw: string): number {
+function parseIntInput(raw: string): number {
   const digits = raw.replace(/[^\d]/g, "");
   return digits.length > 0 ? Number(digits) : 0;
 }
 
-export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
+function parseDecimalQty(raw: string): number {
+  const normalized = raw.replace(",", ".").replace(/[^0-9.]/g, "");
+  const parts = normalized.split(".");
+  const clean =
+    parts.length > 1 ? `${parts[0]}.${parts.slice(1).join("")}` : normalized;
+  const num = Number(clean);
+  return Number.isFinite(num) && num > 0 ? roundQty(num) : 0;
+}
+
+function sanitizeDecimalTyping(raw: string): string {
+  const cleaned = raw.replace(",", ".").replace(/[^0-9.]/g, "");
+  const dotIdx = cleaned.indexOf(".");
+  if (dotIdx === -1) return cleaned;
+  return (
+    cleaned.slice(0, dotIdx + 1) +
+    cleaned.slice(dotIdx + 1).replace(/\./g, "").slice(0, 2)
+  );
+}
+
+export function OrdersClient({
+  orders,
+  inventoryOptions,
+  recipes,
+}: OrdersClientProps) {
   const router = useRouter();
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [expandedUsageOrderId, setExpandedUsageOrderId] = useState<
+    number | null
+  >(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Create modal state
+  // Recipe manager modal state
+  const [recipesModalOpen, setRecipesModalOpen] = useState(false);
+  const [deletingRecipeId, setDeletingRecipeId] = useState<number | null>(null);
+  const [recipeError, setRecipeError] = useState<string | null>(null);
+
+  // Create order modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [orderDate, setOrderDate] = useState(() => getTodayWibIsoDate());
   const [customerName, setCustomerName] = useState("");
   const [bouquetName, setBouquetName] = useState("");
   const [sellingPriceStr, setSellingPriceStr] = useState("");
-  const [cogsStr, setCogsStr] = useState("");
+  const [selectedRecipeId, setSelectedRecipeId] = useState<number | null>(null);
+  const [materialLines, setMaterialLines] = useState<SelectedMaterialLine[]>(
+    [],
+  );
+  const [pickerMaterialId, setPickerMaterialId] = useState<string>(
+    inventoryOptions[0] ? String(inventoryOptions[0].id) : "",
+  );
+  const [miscCostStr, setMiscCostStr] = useState("");
+  const [manualCogsStr, setManualCogsStr] = useState("");
+  const [cogsManuallyEdited, setCogsManuallyEdited] = useState(false);
+  const [saveAsRecipe, setSaveAsRecipe] = useState(false);
+  const [saveAsRecipeTouched, setSaveAsRecipeTouched] = useState(false);
   const [status, setStatus] = useState<"pending" | "done">("pending");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Collapsible HPP mini-calculator state
-  const [calcOpen, setCalcOpen] = useState(false);
-  const [selectedMaterialId, setSelectedMaterialId] = useState<string>(
-    materialOptions[0] ? String(materialOptions[0].id) : "",
+  const inventoryById = useMemo(
+    () => new Map(inventoryOptions.map((item) => [item.id, item])),
+    [inventoryOptions],
   );
-  const [calcQtyStr, setCalcQtyStr] = useState("1");
-  const [calcLines, setCalcLines] = useState<CalcLine[]>([]);
 
-  const resetCreateForm = () => {
+  const resetCreateForm = useCallback(() => {
     setOrderDate(getTodayWibIsoDate());
     setCustomerName("");
     setBouquetName("");
     setSellingPriceStr("");
-    setCogsStr("");
+    setSelectedRecipeId(null);
+    setMaterialLines([]);
+    setPickerMaterialId(
+      inventoryOptions[0] ? String(inventoryOptions[0].id) : "",
+    );
+    setMiscCostStr("");
+    setManualCogsStr("");
+    setCogsManuallyEdited(false);
+    setSaveAsRecipe(false);
+    setSaveAsRecipeTouched(false);
     setStatus("pending");
     setNotes("");
-    setCalcOpen(false);
-    setCalcLines([]);
-    setCalcQtyStr("1");
-    setSelectedMaterialId(
-      materialOptions[0] ? String(materialOptions[0].id) : "",
-    );
     setFormError(null);
+  }, [inventoryOptions]);
+
+  const applyRecipeToForm = useCallback(
+    (recipe: RecipeWithLiveCogsDTO) => {
+      setSelectedRecipeId(recipe.id);
+      setBouquetName(recipe.name);
+      if (recipe.defaultSellingPrice > 0) {
+        setSellingPriceStr(String(recipe.defaultSellingPrice));
+      }
+      setMiscCostStr(recipe.miscCost > 0 ? String(recipe.miscCost) : "");
+      setMaterialLines(
+        recipe.items.map((item) => {
+          const liveInv = inventoryById.get(item.inventoryItemId);
+          return {
+            inventoryItemId: item.inventoryItemId,
+            name: liveInv?.name ?? item.name,
+            unit: liveInv?.unit ?? item.unit,
+            unitPrice: liveInv?.unitPrice ?? item.unitPrice,
+            stockQty: liveInv?.stockQty ?? item.stockQty,
+            qtyStr: String(roundQty(item.qtyUsed)),
+          };
+        }),
+      );
+      setCogsManuallyEdited(false);
+      setManualCogsStr("");
+      setSaveAsRecipe(false);
+      setSaveAsRecipeTouched(true);
+      setFormError(null);
+    },
+    [inventoryById],
+  );
+
+  const openOrderWithRecipe = (recipe: RecipeWithLiveCogsDTO) => {
+    resetCreateForm();
+    applyRecipeToForm(recipe);
+    setRecipesModalOpen(false);
+    setCreateOpen(true);
   };
 
   useEffect(() => {
@@ -146,8 +261,7 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
     return () => {
       window.removeEventListener("noura:open-order", handleOpenEvent);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [resetCreateForm]);
 
   const summary = useMemo(() => {
     let doneRevenue = 0;
@@ -183,47 +297,90 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
     return orders.filter((o) => o.status === filter);
   }, [orders, filter]);
 
-  const sellingNum = parseNumericInput(sellingPriceStr);
-  const cogsNum = parseNumericInput(cogsStr);
-  const previewProfit = sellingNum - cogsNum;
-
-  const calcSubtotal = useMemo(
-    () => calcLines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0),
-    [calcLines],
+  const materialsSubtotal = useMemo(
+    () =>
+      materialLines.reduce(
+        (sum, line) =>
+          sum + Math.round(parseDecimalQty(line.qtyStr) * line.unitPrice),
+        0,
+      ),
+    [materialLines],
   );
 
-  const handleAddCalcLine = () => {
-    const matId = Number(selectedMaterialId);
-    const mat = materialOptions.find((m) => m.id === matId);
-    const qty = parseNumericInput(calcQtyStr);
-    if (!mat || qty <= 0) return;
+  const miscCostNum = parseIntInput(miscCostStr);
+  const autoComputedCogs = materialsSubtotal + miscCostNum;
+  const hasAutoCogsSource = materialLines.length > 0 || miscCostNum > 0;
+  const effectiveCogs =
+    hasAutoCogsSource && !cogsManuallyEdited
+      ? autoComputedCogs
+      : parseIntInput(manualCogsStr);
 
-    setCalcLines((prev) => {
-      const existing = prev.find((line) => line.materialId === mat.id);
+  const sellingNum = parseIntInput(sellingPriceStr);
+  const previewProfit = sellingNum - effectiveCogs;
+
+  const handleAddMaterialLine = () => {
+    const invId = Number(pickerMaterialId);
+    const inv = inventoryById.get(invId);
+    if (!inv) return;
+
+    setMaterialLines((prev) => {
+      const existing = prev.find((l) => l.inventoryItemId === inv.id);
       if (existing) {
-        return prev.map((line) =>
-          line.materialId === mat.id
-            ? { ...line, qty: line.qty + qty }
-            : line,
+        const nextQty = roundQty(parseDecimalQty(existing.qtyStr) + 1);
+        return prev.map((l) =>
+          l.inventoryItemId === inv.id ? { ...l, qtyStr: String(nextQty) } : l,
         );
       }
       return [
         ...prev,
         {
-          key: `calc-${mat.id}-${Date.now()}`,
-          materialId: mat.id,
-          name: mat.name,
-          unitPrice: mat.unitPrice,
-          qty,
+          inventoryItemId: inv.id,
+          name: inv.name,
+          unit: inv.unit,
+          unitPrice: inv.unitPrice,
+          stockQty: inv.stockQty,
+          qtyStr: "1",
         },
       ];
     });
-    setCalcQtyStr("1");
+
+    setCogsManuallyEdited(false);
+    if (!saveAsRecipeTouched && selectedRecipeId === null) {
+      setSaveAsRecipe(true);
+    }
   };
 
-  const handleApplyCalcToCogs = () => {
-    setCogsStr(String(calcSubtotal));
-    setCalcOpen(false);
+  const handleSetLineQty = (inventoryItemId: number, nextQtyStr: string) => {
+    setMaterialLines((prev) =>
+      prev.map((line) =>
+        line.inventoryItemId === inventoryItemId
+          ? { ...line, qtyStr: nextQtyStr }
+          : line,
+      ),
+    );
+    setCogsManuallyEdited(false);
+  };
+
+  const handleBumpLineQty = (inventoryItemId: number, delta: number) => {
+    setMaterialLines((prev) =>
+      prev.map((line) => {
+        if (line.inventoryItemId !== inventoryItemId) return line;
+        const next = Math.max(0.25, roundQty(parseDecimalQty(line.qtyStr) + delta));
+        return { ...line, qtyStr: String(next) };
+      }),
+    );
+    setCogsManuallyEdited(false);
+  };
+
+  const handleRemoveMaterialLine = (inventoryItemId: number) => {
+    setMaterialLines((prev) => {
+      const next = prev.filter((l) => l.inventoryItemId !== inventoryItemId);
+      if (next.length === 0 && !saveAsRecipeTouched) {
+        setSaveAsRecipe(false);
+      }
+      return next;
+    });
+    setCogsManuallyEdited(false);
   };
 
   const handleCreateSubmit = async (event: React.FormEvent) => {
@@ -241,6 +398,18 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
       return;
     }
 
+    const preparedMaterials = materialLines
+      .map((line) => ({
+        inventoryItemId: line.inventoryItemId,
+        qtyUsed: parseDecimalQty(line.qtyStr),
+      }))
+      .filter((line) => line.qtyUsed > 0);
+
+    if (materialLines.length > 0 && preparedMaterials.length !== materialLines.length) {
+      setFormError("Jumlah bahan yang dipilih harus lebih dari 0.");
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await fetch("/api/orders", {
@@ -251,7 +420,11 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
           customerName: trimmedCustomer,
           bouquetName: trimmedBouquet,
           sellingPrice: sellingNum,
-          estimatedCogs: cogsNum,
+          estimatedCogs: effectiveCogs,
+          recipeId: selectedRecipeId,
+          miscCost: miscCostNum,
+          saveAsRecipe: saveAsRecipe && preparedMaterials.length > 0,
+          materials: preparedMaterials,
           status,
           notes: notes.trim() || null,
         }),
@@ -327,6 +500,28 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
     }
   };
 
+  const handleDeleteRecipe = async (recipeId: number) => {
+    setDeletingRecipeId(recipeId);
+    setRecipeError(null);
+    try {
+      const res = await fetch(`/api/recipes/${recipeId}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setRecipeError(data?.error ?? "Gagal menghapus resep.");
+        return;
+      }
+      router.refresh();
+    } catch {
+      setRecipeError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setDeletingRecipeId(null);
+    }
+  };
+
   const filterTabs: { id: FilterStatus; label: string; count: number }[] = [
     { id: "all", label: "Semua", count: orders.length },
     { id: "pending", label: "Pending", count: summary.pendingCount },
@@ -385,8 +580,50 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
         </div>
       </section>
 
+      {/* Saved Bouquet Recipes Quick Strip */}
+      {recipes.length > 0 && (
+        <section aria-label="Resep Buket Tersimpan" className="mb-3.5">
+          <div className="mb-1.5 flex items-center justify-between px-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-burgundy-dark">
+              <BookOpen className="h-3.5 w-3.5 text-burgundy" strokeWidth={2} />
+              Resep Buket Tersimpan
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setRecipeError(null);
+                setRecipesModalOpen(true);
+              }}
+              className="text-[11px] font-semibold text-burgundy"
+            >
+              Atur ({recipes.length})
+            </button>
+          </div>
+
+          <div className="scrollbar-rose flex items-center gap-2 overflow-x-auto pb-1.5">
+            {recipes.map((recipe) => (
+              <m.button
+                key={recipe.id}
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                transition={SPRING_TAP}
+                onClick={() => openOrderWithRecipe(recipe)}
+                className="surface-ceramic inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-2xl px-3.5 py-1.5 text-left"
+              >
+                <span className="text-xs font-semibold text-burgundy-dark">
+                  {recipe.name}
+                </span>
+                <span className="rounded-full bg-piggy-pink/55 px-2 py-0.5 text-[10px] font-bold text-burgundy tabular-nums">
+                  HPP {formatIDR(recipe.estimatedCogs)}
+                </span>
+              </m.button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Status Filter Pills */}
-      <div className="mb-3.5 flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="scrollbar-rose mb-3.5 flex items-center gap-2 overflow-x-auto pb-1.5">
         {filterTabs.map((tab) => {
           const active = filter === tab.id;
           return (
@@ -421,11 +658,13 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
             <ClipboardList className="h-6 w-6" strokeWidth={1.8} />
           </span>
           <p className="font-serif text-xl font-semibold text-burgundy-dark">
-            {orders.length === 0 ? "Belum ada order buket" : "Tidak ada order di status ini"}
+            {orders.length === 0
+              ? "Belum ada order buket"
+              : "Tidak ada order di status ini"}
           </p>
           <p className="mt-1 text-xs text-muted-plum">
             {orders.length === 0
-              ? "Catat order pelanggan untuk melacak omzet, HPP bahan, dan laba bersih otomatis."
+              ? "Catat order pelanggan, pilih komposisi bahan, dan biarkan stok terpotong otomatis."
               : "Coba pilih filter status lainnya."}
           </p>
         </section>
@@ -435,6 +674,9 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
             const netProfit = order.sellingPrice - order.estimatedCogs;
             const meta = STATUS_META[order.status];
             const isBusy = busyOrderId === order.id;
+            const hasUsages = order.usages.length > 0;
+            const anyDeducted = order.usages.some((u) => u.stockDeducted);
+            const isExpanded = expandedUsageOrderId === order.id;
 
             return (
               <article
@@ -495,6 +737,74 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
                   </div>
                 </div>
 
+                {/* Expandable Stock Usage Pill */}
+                {hasUsages && (
+                  <div className="mt-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedUsageOrderId(isExpanded ? null : order.id)
+                      }
+                      className={`inline-flex min-h-[32px] w-full items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                        anyDeducted
+                          ? "border-profit-text/20 bg-profit-bg/75 text-profit-text"
+                          : "border-pale-pink bg-blush-canvas text-muted-plum"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 tabular-nums">
+                        {anyDeducted ? (
+                          <PackageCheck className="h-3.5 w-3.5" />
+                        ) : (
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        )}
+                        {order.usages.length} bahan ·{" "}
+                        {anyDeducted ? "Stok terpotong" : "Stok dikembalikan"}
+                      </span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    <AnimatePresence initial={false}>
+                      {isExpanded && (
+                        <m.ul
+                          initial={{ opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: "auto" }}
+                          exit={{ opacity: 0, height: 0 }}
+                          transition={{ duration: 0.18 }}
+                          className="mt-1.5 space-y-1 overflow-hidden rounded-xl border border-pale-pink/70 bg-blush-canvas/60 px-3 py-2 text-[11px]"
+                        >
+                          {order.usages.map((u) => (
+                            <li
+                              key={u.id}
+                              className="flex items-center justify-between gap-2 text-burgundy-dark"
+                            >
+                              <span className="min-w-0 truncate tabular-nums">
+                                {formatQty(u.qtyUsed)} {u.unit} {u.materialName}
+                              </span>
+                              <span className="shrink-0 font-semibold tabular-nums">
+                                {formatIDR(
+                                  Math.round(u.qtyUsed * u.unitPriceSnapshot),
+                                )}
+                              </span>
+                            </li>
+                          ))}
+                          {order.miscCost > 0 && (
+                            <li className="flex items-center justify-between gap-2 border-t border-pale-pink/60 pt-1 text-muted-plum">
+                              <span>Biaya pendukung (lem/pita kecil)</span>
+                              <span className="font-semibold tabular-nums">
+                                {formatIDR(order.miscCost)}
+                              </span>
+                            </li>
+                          )}
+                        </m.ul>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                )}
+
                 {order.notes && (
                   <p className="mt-2 text-xs text-muted-plum">
                     Catatan: {order.notes}
@@ -524,7 +834,7 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
                         ) : (
                           <Trash2 className="h-3.5 w-3.5" />
                         )}
-                        Hapus Order
+                        Hapus &amp; Kembalikan Stok
                       </button>
                     </div>
                   ) : (
@@ -576,14 +886,147 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
         </div>
       )}
 
-      {/* Portaled Catat Order Modal */}
+      {/* Portaled Manage Saved Recipes Modal */}
+      <CenterModal
+        open={recipesModalOpen}
+        onClose={() => {
+          setRecipesModalOpen(false);
+          setRecipeError(null);
+        }}
+        title="Resep Buket Tersimpan"
+        subtitle="HPP resep selalu mengikuti harga stok bahan terbaru"
+      >
+        <div className="space-y-3">
+          {recipeError && (
+            <p className="rounded-2xl bg-danger-bg px-3.5 py-2 text-xs font-medium text-danger-text">
+              {recipeError}
+            </p>
+          )}
+
+          {recipes.length === 0 ? (
+            <p className="py-4 text-center text-xs text-muted-plum">
+              Belum ada resep tersimpan. Centang &ldquo;Simpan sebagai Resep
+              Buket&rdquo; saat mencatat order.
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {recipes.map((recipe) => {
+                const isDeleting = deletingRecipeId === recipe.id;
+                return (
+                  <li
+                    key={recipe.id}
+                    className="rounded-2xl border border-pale-pink/85 bg-blush-canvas/75 p-3.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-burgundy-dark">
+                          {recipe.name}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-plum tabular-nums">
+                          HPP {formatIDR(recipe.estimatedCogs)}
+                          {recipe.defaultSellingPrice > 0
+                            ? ` · Jual ${formatIDR(recipe.defaultSellingPrice)}`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openOrderWithRecipe(recipe)}
+                          className="min-h-[34px] rounded-full bg-burgundy px-3 text-[11px] font-semibold text-blush-canvas"
+                        >
+                          Pakai
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => void handleDeleteRecipe(recipe.id)}
+                          aria-label={`Hapus resep ${recipe.name}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-danger-text/20 bg-danger-bg/65 text-danger-text disabled:opacity-50"
+                        >
+                          {isDeleting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {recipe.items.length > 0 && (
+                      <p className="mt-2 text-[11px] leading-relaxed text-muted-plum tabular-nums">
+                        {recipe.items
+                          .map(
+                            (it) =>
+                              `${formatQty(it.qtyUsed)} ${INVENTORY_UNIT_SHORT[it.unit]} ${it.name}`,
+                          )
+                          .join(" · ")}
+                        {recipe.miscCost > 0
+                          ? ` · +Pendukung ${formatIDR(recipe.miscCost)}`
+                          : ""}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </CenterModal>
+
+      {/* Portaled Catat Order Modal (Recipes + Fraction Chips + Auto-Deduct) */}
       <CenterModal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Catat Order Buket"
-        subtitle="Laba bersih dihitung otomatis dari Harga Jual − HPP"
+        subtitle="Pilih resep atau bahan — stok otomatis terpotong"
       >
         <form onSubmit={handleCreateSubmit} className="space-y-3.5">
+          {/* 1-Tap Pilih Resep Buket */}
+          {recipes.length > 0 && (
+            <div className="rounded-2xl border border-pale-pink/90 bg-blush-canvas/80 p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-burgundy">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  1-Tap Pilih Resep Buket
+                </span>
+                {selectedRecipeId !== null && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedRecipeId(null);
+                      setMaterialLines([]);
+                      setMiscCostStr("");
+                      setCogsManuallyEdited(false);
+                    }}
+                    className="text-[11px] font-semibold text-muted-plum underline"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <div className="scrollbar-rose flex items-center gap-1.5 overflow-x-auto pb-1">
+                {recipes.map((recipe) => {
+                  const active = selectedRecipeId === recipe.id;
+                  return (
+                    <button
+                      key={recipe.id}
+                      type="button"
+                      onClick={() => applyRecipeToForm(recipe)}
+                      className={`min-h-[34px] shrink-0 rounded-full border px-3 text-[11px] font-semibold tabular-nums transition-colors ${
+                        active
+                          ? "border-burgundy bg-burgundy text-blush-canvas"
+                          : "border-pale-pink bg-card-white text-burgundy-dark"
+                      }`}
+                    >
+                      {recipe.name} · {formatIDR(recipe.estimatedCogs)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label
@@ -651,27 +1094,27 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="ord-bouquet"
-              className="mb-1 block text-xs font-semibold text-burgundy-dark"
-            >
-              Nama / Jenis Buket
-            </label>
-            <input
-              id="ord-bouquet"
-              type="text"
-              required
-              maxLength={100}
-              value={bouquetName}
-              onChange={(e) => setBouquetName(e.target.value)}
-              placeholder="Misal: Pipe Cleaner Rose Pastel 5 Tangkai"
-              className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
-            />
-          </div>
+          <div className="grid grid-cols-5 gap-2">
+            <div className="col-span-3">
+              <label
+                htmlFor="ord-bouquet"
+                className="mb-1 block text-xs font-semibold text-burgundy-dark"
+              >
+                Nama / Jenis Buket
+              </label>
+              <input
+                id="ord-bouquet"
+                type="text"
+                required
+                maxLength={100}
+                value={bouquetName}
+                onChange={(e) => setBouquetName(e.target.value)}
+                placeholder="Misal: Buket Single"
+                className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+              />
+            </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
+            <div className="col-span-2">
               <label
                 htmlFor="ord-price"
                 className="mb-1 block text-xs font-semibold text-burgundy-dark"
@@ -688,177 +1131,304 @@ export function OrdersClient({ orders, materialOptions }: OrdersClientProps) {
                   setSellingPriceStr(e.target.value.replace(/[^\d]/g, ""))
                 }
                 placeholder="45000"
+                className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-sm font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+              />
+            </div>
+          </div>
+
+          {/* Komposisi Bahan & Auto-Potong Stok */}
+          <div className="space-y-2.5 rounded-2xl border border-pale-pink/90 bg-blush-canvas/75 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-burgundy-dark">
+                Komposisi Bahan &amp; Potong Stok
+              </span>
+              {materialLines.length > 0 && (
+                <span className="text-[11px] font-semibold text-burgundy tabular-nums">
+                  {formatIDR(materialsSubtotal)}
+                </span>
+              )}
+            </div>
+
+            {inventoryOptions.length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={pickerMaterialId}
+                  onChange={(e) => setPickerMaterialId(e.target.value)}
+                  aria-label="Pilih bahan dari stok"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs text-burgundy-dark outline-none focus:border-rose-gold"
+                >
+                  {inventoryOptions.map((inv) => {
+                    const unitShort = INVENTORY_UNIT_SHORT[inv.unit];
+                    return (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.name} · {formatIDR(inv.unitPrice)}/{unitShort}{" "}
+                        (Sisa {formatQty(inv.stockQty)} {unitShort})
+                      </option>
+                    );
+                  })}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddMaterialLine}
+                  className="inline-flex h-10 shrink-0 items-center gap-1 rounded-xl bg-burgundy px-3 text-xs font-semibold text-blush-canvas active:scale-95"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2.3} />
+                  Pilih
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-muted-plum">
+                Belum ada stok bahan. Tambahkan stok di tab Stok untuk potong
+                stok otomatis.
+              </p>
+            )}
+
+            {/* Selected material lines with Fraction Quick-Chips */}
+            {materialLines.length > 0 && (
+              <div className="space-y-2">
+                {materialLines.map((line) => {
+                  const qtyNum = parseDecimalQty(line.qtyStr);
+                  const lineCost = Math.round(qtyNum * line.unitPrice);
+                  const unitShort = INVENTORY_UNIT_SHORT[line.unit];
+                  const exceedsStock = qtyNum > line.stockQty;
+
+                  return (
+                    <div
+                      key={line.inventoryItemId}
+                      className="rounded-xl border border-pale-pink/80 bg-card-white p-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-burgundy-dark">
+                            {line.name}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-plum tabular-nums">
+                            <span>
+                              @{formatIDR(line.unitPrice)}/{unitShort}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              Sisa {formatQty(line.stockQty)} {unitShort}
+                            </span>
+                            {exceedsStock && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">
+                                <AlertTriangle className="h-2.5 w-2.5" />
+                                Melebihi stok
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-xs font-bold text-burgundy tabular-nums">
+                            {formatIDR(lineCost)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleRemoveMaterialLine(line.inventoryItemId)
+                            }
+                            aria-label={`Hapus ${line.name}`}
+                            className="flex h-7 w-7 items-center justify-center rounded-full text-danger-text/80 hover:bg-danger-bg"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Fraction Quick-Chips + Decimal Qty Input */}
+                      <div className="mt-2 flex flex-wrap items-center gap-1">
+                        {FRACTION_CHIPS.map((chip) => {
+                          const isSelected = qtyNum === chip.value;
+                          return (
+                            <button
+                              key={chip.label}
+                              type="button"
+                              onClick={() =>
+                                handleSetLineQty(
+                                  line.inventoryItemId,
+                                  String(chip.value),
+                                )
+                              }
+                              className={`min-h-[30px] min-w-[30px] rounded-lg border px-2 text-[11px] font-bold transition-colors ${
+                                isSelected
+                                  ? "border-burgundy bg-piggy-pink/65 text-burgundy"
+                                  : "border-pale-pink bg-blush-canvas text-burgundy-dark"
+                              }`}
+                            >
+                              {chip.label}
+                            </button>
+                          );
+                        })}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleBumpLineQty(line.inventoryItemId, 1)
+                          }
+                          className="min-h-[30px] rounded-lg border border-pale-pink bg-blush-canvas px-2 text-[11px] font-bold text-burgundy"
+                        >
+                          +1
+                        </button>
+
+                        <div className="ml-auto flex items-center gap-1">
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={line.qtyStr}
+                            onChange={(e) =>
+                              handleSetLineQty(
+                                line.inventoryItemId,
+                                sanitizeDecimalTyping(e.target.value),
+                              )
+                            }
+                            aria-label={`Jumlah ${line.name}`}
+                            className="h-[30px] w-16 rounded-lg border border-pale-pink bg-blush-canvas/80 px-2 text-center text-xs font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+                          />
+                          <span className="text-[10px] font-medium text-muted-plum">
+                            {unitShort}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <p className="text-[10.5px] leading-snug text-muted-plum">
+              Untuk lem tembak/pita, tinggal klik ¼ atau ½ — atau isi Biaya
+              Pendukung di bawah.
+            </p>
+
+            {/* Biaya Bahan Pendukung (Lem/Selotip/Pita kecil) */}
+            <div className="border-t border-pale-pink/70 pt-2.5">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="ord-misc-cost"
+                  className="text-[11px] font-semibold text-burgundy-dark"
+                >
+                  Biaya Pendukung (Lem / Selotip / Pita kecil)
+                </label>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="ord-misc-cost"
+                  type="text"
+                  inputMode="numeric"
+                  value={miscCostStr}
+                  onChange={(e) => {
+                    setMiscCostStr(e.target.value.replace(/[^\d]/g, ""));
+                    setCogsManuallyEdited(false);
+                  }}
+                  placeholder="0"
+                  className="h-9 w-24 shrink-0 rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold"
+                />
+                <div className="flex flex-1 flex-wrap gap-1">
+                  {MISC_COST_CHIPS.map((amt) => {
+                    const active = miscCostNum === amt;
+                    return (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => {
+                          setMiscCostStr(active ? "" : String(amt));
+                          setCogsManuallyEdited(false);
+                        }}
+                        className={`min-h-[34px] flex-1 rounded-xl border px-2 text-[11px] font-semibold tabular-nums transition-colors ${
+                          active
+                            ? "border-burgundy bg-piggy-pink/65 text-burgundy"
+                            : "border-pale-pink bg-card-white text-muted-plum"
+                        }`}
+                      >
+                        {formatIDR(amt)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Save as Recipe toggle */}
+            {materialLines.length > 0 && (
+              <label className="flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded-xl border border-pale-pink/80 bg-card-white px-3 py-2 text-xs font-medium text-burgundy-dark">
+                <input
+                  type="checkbox"
+                  checked={saveAsRecipe}
+                  onChange={(e) => {
+                    setSaveAsRecipe(e.target.checked);
+                    setSaveAsRecipeTouched(true);
+                  }}
+                  className="h-4 w-4 rounded accent-[#5B0F1B]"
+                />
+                <span>
+                  Simpan sebagai <strong className="font-semibold">Resep Buket</strong>{" "}
+                  untuk 1-tap order berikutnya
+                </span>
+              </label>
+            )}
+          </div>
+
+          {/* Estimasi HPP (Auto-Synced or Manual Override) */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label
+                htmlFor="ord-cogs"
+                className="mb-1 flex items-center justify-between text-xs font-semibold text-burgundy-dark"
+              >
+                <span>Estimasi HPP (Rp)</span>
+                {hasAutoCogsSource && !cogsManuallyEdited && (
+                  <span className="text-[10px] font-medium text-profit-text">
+                    Otomatis
+                  </span>
+                )}
+              </label>
+              <input
+                id="ord-cogs"
+                type="text"
+                inputMode="numeric"
+                value={
+                  hasAutoCogsSource && !cogsManuallyEdited
+                    ? String(autoComputedCogs)
+                    : manualCogsStr
+                }
+                onChange={(e) => {
+                  setCogsManuallyEdited(true);
+                  setManualCogsStr(e.target.value.replace(/[^\d]/g, ""));
+                }}
+                placeholder="15000"
                 className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
               />
             </div>
 
             <div>
               <label
-                htmlFor="ord-cogs"
+                htmlFor="ord-notes"
                 className="mb-1 block text-xs font-semibold text-burgundy-dark"
               >
-                Estimasi HPP (Rp)
+                Catatan (Opsional)
               </label>
               <input
-                id="ord-cogs"
+                id="ord-notes"
                 type="text"
-                inputMode="numeric"
-                required
-                value={cogsStr}
-                onChange={(e) =>
-                  setCogsStr(e.target.value.replace(/[^\d]/g, ""))
-                }
-                placeholder="15000"
-                className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+                maxLength={200}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Kartu ucapan, warna pita"
+                className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
               />
             </div>
           </div>
 
-          {/* Optional Collapsible HPP Mini-Calculator */}
-          {materialOptions.length > 0 && (
-            <div className="rounded-2xl border border-pale-pink/90 bg-blush-canvas/70">
-              <button
-                type="button"
-                onClick={() => setCalcOpen((prev) => !prev)}
-                aria-expanded={calcOpen}
-                className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 text-xs font-semibold text-burgundy"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Calculator className="h-4 w-4" strokeWidth={1.9} />
-                  Hitung HPP dari Bahan /pcs
-                </span>
-                <ChevronDown
-                  className={`h-4 w-4 transition-transform duration-200 ${
-                    calcOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              <AnimatePresence initial={false}>
-                {calcOpen && (
-                  <m.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="overflow-hidden border-t border-pale-pink/75"
-                  >
-                    <div className="space-y-2.5 p-3">
-                      <div className="grid grid-cols-12 gap-1.5">
-                        <select
-                          value={selectedMaterialId}
-                          onChange={(e) =>
-                            setSelectedMaterialId(e.target.value)
-                          }
-                          aria-label="Pilih bahan"
-                          className="col-span-7 h-10 rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs text-burgundy-dark outline-none focus:border-rose-gold"
-                        >
-                          {materialOptions.map((mat) => (
-                            <option key={mat.id} value={mat.id}>
-                              {mat.name} ({formatIDR(mat.unitPrice)}/pcs)
-                            </option>
-                          ))}
-                        </select>
-
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={calcQtyStr}
-                          onChange={(e) =>
-                            setCalcQtyStr(e.target.value.replace(/[^\d]/g, ""))
-                          }
-                          aria-label="Jumlah pcs dipakai"
-                          placeholder="Qty"
-                          className="col-span-2 h-10 rounded-xl border border-pale-pink bg-card-white px-2 text-center text-xs font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold"
-                        />
-
-                        <button
-                          type="button"
-                          onClick={handleAddCalcLine}
-                          className="col-span-3 flex h-10 items-center justify-center rounded-xl bg-burgundy text-xs font-semibold text-blush-canvas active:scale-95"
-                        >
-                          Tambah
-                        </button>
-                      </div>
-
-                      {calcLines.length > 0 && (
-                        <ul className="space-y-1.5 rounded-xl border border-pale-pink/70 bg-card-white p-2.5 text-xs">
-                          {calcLines.map((line) => (
-                            <li
-                              key={line.key}
-                              className="flex items-center justify-between gap-2"
-                            >
-                              <span className="min-w-0 truncate text-burgundy-dark tabular-nums">
-                                {line.qty} × {line.name}{" "}
-                                <span className="text-muted-plum">
-                                  @ {formatIDR(line.unitPrice)}
-                                </span>
-                              </span>
-                              <div className="flex shrink-0 items-center gap-1.5">
-                                <span className="font-semibold text-burgundy-dark tabular-nums">
-                                  {formatIDR(line.unitPrice * line.qty)}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCalcLines((prev) =>
-                                      prev.filter((l) => l.key !== line.key),
-                                    )
-                                  }
-                                  aria-label={`Hapus ${line.name}`}
-                                  className="text-danger-text/80"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <span className="text-xs font-semibold text-burgundy-dark tabular-nums">
-                          Subtotal: {formatIDR(calcSubtotal)}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={calcSubtotal === 0}
-                          onClick={handleApplyCalcToCogs}
-                          className="min-h-[36px] rounded-full bg-piggy-pink/75 px-3.5 text-[11px] font-bold text-burgundy disabled:opacity-40"
-                        >
-                          Terapkan ke HPP
-                        </button>
-                      </div>
-                    </div>
-                  </m.div>
-                )}
-              </AnimatePresence>
-            </div>
-          )}
-
-          <div>
-            <label
-              htmlFor="ord-notes"
-              className="mb-1 block text-xs font-semibold text-burgundy-dark"
-            >
-              Catatan (Opsional)
-            </label>
-            <input
-              id="ord-notes"
-              type="text"
-              maxLength={200}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Request warna pita, kartu ucapan, dll."
-              className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
-            />
-          </div>
-
           {/* Live Net Profit Preview */}
           <div className="flex items-center justify-between rounded-2xl border border-pale-pink/90 bg-blush-canvas px-4 py-3">
-            <span className="text-xs font-medium text-muted-plum">
-              Estimasi Laba Bersih
-            </span>
+            <div>
+              <p className="text-xs font-medium text-muted-plum">
+                Estimasi Laba Bersih
+              </p>
+              <p className="text-[10.5px] text-muted-plum tabular-nums">
+                Jual {formatIDR(sellingNum)} − HPP {formatIDR(effectiveCogs)}
+              </p>
+            </div>
             <span
               className={`text-base font-bold tabular-nums ${
                 previewProfit < 0 ? "text-danger-text" : "text-profit-text"

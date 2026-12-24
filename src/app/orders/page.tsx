@@ -1,41 +1,57 @@
-import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
+import { asc, desc } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { LogoutButton } from "@/components/LogoutButton";
 import {
   OrdersClient,
-  type HppMaterialOption,
+  type InventoryOptionDTO,
   type OrderDTO,
+  type OrderUsageDTO,
 } from "@/components/OrdersClient";
 import { getDb } from "@/db";
-import { orders, receiptItems, receipts } from "@/db/schema";
+import { inventoryItems, orderMaterialUsages, orders } from "@/db/schema";
+import { roundQty, syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
+import { getRecipesWithLiveCogs } from "@/lib/recipes";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
-  const db = getDb();
+  await syncInventoryFromReceiptsIfEmpty();
 
-  const [allOrders, pricedMaterials] = await Promise.all([
+  const db = getDb();
+  const [allOrders, allUsages, allInventory, savedRecipes] = await Promise.all([
     db
       .select()
       .from(orders)
       .orderBy(desc(orders.orderDate), desc(orders.id)),
     db
-      .select({
-        id: receiptItems.id,
-        name: receiptItems.name,
-        unitPrice: receiptItems.unitPrice,
-        storeName: receipts.storeName,
-      })
-      .from(receiptItems)
-      .innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-      .where(
-        and(
-          eq(receiptItems.category, "material"),
-          isNotNull(receiptItems.unitPrice),
-        ),
-      )
-      .orderBy(asc(receiptItems.name), desc(receiptItems.id)),
+      .select()
+      .from(orderMaterialUsages)
+      .orderBy(asc(orderMaterialUsages.id)),
+    db
+      .select()
+      .from(inventoryItems)
+      .orderBy(asc(inventoryItems.name), asc(inventoryItems.id)),
+    getRecipesWithLiveCogs(),
   ]);
+
+  const usagesByOrder = new Map<number, OrderUsageDTO[]>();
+  for (const usage of allUsages) {
+    const dto: OrderUsageDTO = {
+      id: usage.id,
+      inventoryItemId: usage.inventoryItemId,
+      materialName: usage.materialName,
+      unit: usage.unit,
+      qtyUsed: roundQty(usage.qtyUsed),
+      unitPriceSnapshot: usage.unitPriceSnapshot,
+      stockDeducted: usage.stockDeducted,
+    };
+    const existing = usagesByOrder.get(usage.orderId);
+    if (existing) {
+      existing.push(dto);
+    } else {
+      usagesByOrder.set(usage.orderId, [dto]);
+    }
+  }
 
   const orderDTOs: OrderDTO[] = allOrders.map((o) => ({
     id: o.id,
@@ -44,18 +60,20 @@ export default async function OrdersPage() {
     bouquetName: o.bouquetName,
     sellingPrice: o.sellingPrice,
     estimatedCogs: o.estimatedCogs,
+    recipeId: o.recipeId,
+    miscCost: o.miscCost,
     status: o.status,
     notes: o.notes,
+    usages: usagesByOrder.get(o.id) ?? [],
   }));
 
-  const materialOptions: HppMaterialOption[] = pricedMaterials
-    .filter((m): m is typeof m & { unitPrice: number } => m.unitPrice !== null)
-    .map((m) => ({
-      id: m.id,
-      name: m.name,
-      unitPrice: m.unitPrice,
-      storeName: m.storeName,
-    }));
+  const inventoryOptions: InventoryOptionDTO[] = allInventory.map((inv) => ({
+    id: inv.id,
+    name: inv.name,
+    unit: inv.unit,
+    stockQty: roundQty(inv.stockQty),
+    unitPrice: inv.unitPrice,
+  }));
 
   return (
     <AppShell>
@@ -65,13 +83,17 @@ export default async function OrdersPage() {
             Order &amp; Laba
           </h1>
           <p className="text-xs text-muted-plum">
-            Pesanan buket, HPP bahan, &amp; laba bersih
+            Resep buket, potong stok otomatis, &amp; laba bersih
           </p>
         </div>
         <LogoutButton />
       </header>
 
-      <OrdersClient orders={orderDTOs} materialOptions={materialOptions} />
+      <OrdersClient
+        orders={orderDTOs}
+        inventoryOptions={inventoryOptions}
+        recipes={savedRecipes}
+      />
     </AppShell>
   );
 }
