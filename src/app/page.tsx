@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull } from "drizzle-orm";
+import { asc, desc, eq, sql } from "drizzle-orm";
 import Image from "next/image";
 import { AppShell } from "@/components/AppShell";
 import { DashboardBento } from "@/components/DashboardBento";
@@ -6,8 +6,9 @@ import { DashboardStage } from "@/components/DashboardStage";
 import { LogoutButton } from "@/components/LogoutButton";
 import { PersonalHeroCard } from "@/components/PersonalHeroCard";
 import { getDb } from "@/db";
-import { budgets, orders, receiptItems, receipts } from "@/db/schema";
+import { budgets, inventoryItems, orders, receipts } from "@/db/schema";
 import { formatShortWibDate, getWibGreeting } from "@/lib/format";
+import { syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
 import { getOrCreateProfile } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,9 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const db = getDb();
 
-  const [profile, activeBudgetRows, doneOrders, topMaterials] =
+  await syncInventoryFromReceiptsIfEmpty();
+
+  const [profile, activeBudgetRows, doneOrders, stockPreview] =
     await Promise.all([
       getOrCreateProfile(),
       db
@@ -33,22 +36,22 @@ export default async function DashboardPage() {
         .where(eq(orders.status, "done")),
       db
         .select({
-          id: receiptItems.id,
-          name: receiptItems.name,
-          totalPrice: receiptItems.totalPrice,
-          qty: receiptItems.qty,
-          unitPrice: receiptItems.unitPrice,
-          storeName: receipts.storeName,
+          id: inventoryItems.id,
+          name: inventoryItems.name,
+          category: inventoryItems.category,
+          unit: inventoryItems.unit,
+          stockQty: inventoryItems.stockQty,
+          minStock: inventoryItems.minStock,
+          unitPrice: inventoryItems.unitPrice,
         })
-        .from(receiptItems)
-        .innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-        .where(
-          and(
-            eq(receiptItems.category, "material"),
-            isNotNull(receiptItems.unitPrice),
+        .from(inventoryItems)
+        .orderBy(
+          asc(
+            sql`CASE WHEN ${inventoryItems.stockQty} <= ${inventoryItems.minStock} THEN 0 ELSE 1 END`,
           ),
+          asc(inventoryItems.stockQty),
+          desc(inventoryItems.updatedAt),
         )
-        .orderBy(desc(receiptItems.totalPrice))
         .limit(5),
     ]);
 
@@ -147,7 +150,7 @@ export default async function DashboardPage() {
         orderNetProfit={orderNetProfit}
         doneOrderCount={doneOrderCount}
         recentReceipts={recentReceipts}
-        topMaterials={topMaterials}
+        stockPreview={stockPreview}
       />
     </AppShell>
   );

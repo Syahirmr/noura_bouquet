@@ -1,41 +1,37 @@
-import { desc, eq } from "drizzle-orm";
+import { desc } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { LogoutButton } from "@/components/LogoutButton";
 import {
   MaterialsClient,
-  type MaterialCatalogDTO,
+  type InventoryItemDTO,
 } from "@/components/MaterialsClient";
 import { getDb } from "@/db";
-import { receiptItems, receipts } from "@/db/schema";
+import { inventoryItems } from "@/db/schema";
+import { syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
 
 export const dynamic = "force-dynamic";
 
 export default async function MaterialsPage() {
+  await syncInventoryFromReceiptsIfEmpty();
+
   const db = getDb();
-
   const rows = await db
-    .select({
-      id: receiptItems.id,
-      name: receiptItems.name,
-      totalPrice: receiptItems.totalPrice,
-      qty: receiptItems.qty,
-      unitPrice: receiptItems.unitPrice,
-      storeName: receipts.storeName,
-      purchaseDate: receipts.purchaseDate,
-    })
-    .from(receiptItems)
-    .innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-    .where(eq(receiptItems.category, "material"))
-    .orderBy(desc(receipts.purchaseDate), desc(receiptItems.id));
+    .select()
+    .from(inventoryItems)
+    .orderBy(desc(inventoryItems.updatedAt), desc(inventoryItems.id));
 
-  const materials: MaterialCatalogDTO[] = rows.map((row) => ({
+  const items: InventoryItemDTO[] = rows.map((row) => ({
     id: row.id,
     name: row.name,
-    totalPrice: row.totalPrice,
-    qty: row.qty,
+    category: row.category,
+    unit: row.unit,
+    stockQty: row.stockQty,
+    minStock: row.minStock,
     unitPrice: row.unitPrice,
-    storeName: row.storeName,
-    purchaseDate: row.purchaseDate,
+    lastPurchaseTotal: row.lastPurchaseTotal,
+    notes: row.notes,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   }));
 
   return (
@@ -43,16 +39,16 @@ export default async function MaterialsPage() {
       <header className="mb-3.5 flex items-center justify-between gap-3">
         <div>
           <h1 className="font-serif text-[28px] font-semibold leading-tight text-burgundy-dark">
-            Katalog Bahan
+            Stok Bahan
           </h1>
           <p className="text-xs text-muted-plum">
-            Perbandingan harga satuan /pcs antar toko
+            Inventori studio &amp; harga satuan bahan
           </p>
         </div>
         <LogoutButton />
       </header>
 
-      <MaterialsClient materials={materials} />
+      <MaterialsClient items={items} />
     </AppShell>
   );
 }

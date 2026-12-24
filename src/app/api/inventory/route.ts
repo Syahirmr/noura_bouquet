@@ -1,0 +1,132 @@
+import { desc } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { inventoryItems } from "@/db/schema";
+import { roundQty, syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
+
+const createInventorySchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Nama bahan wajib diisi.")
+    .max(100, "Nama bahan maksimal 100 karakter."),
+  category: z
+    .enum(["bunga", "kertas", "pita", "peralatan", "lainnya"])
+    .default("lainnya"),
+  unit: z
+    .enum(["pcs", "lembar", "tangkai", "meter", "batang", "roll", "pack"])
+    .default("pcs"),
+  stockQty: z
+    .number()
+    .finite("Jumlah stok tidak valid.")
+    .min(0, "Jumlah stok tidak boleh negatif.")
+    .max(1_000_000, "Jumlah stok terlalu besar."),
+  minStock: z
+    .number()
+    .finite("Batas menipis tidak valid.")
+    .min(0, "Batas menipis tidak boleh negatif.")
+    .max(1_000_000, "Batas menipis terlalu besar.")
+    .default(5),
+  lastPurchaseTotal: z
+    .number()
+    .int("Harga total harus bilangan bulat.")
+    .min(0, "Harga total tidak boleh negatif.")
+    .max(500_000_000, "Harga total terlalu besar.")
+    .default(0),
+  unitPrice: z
+    .number()
+    .int("Harga satuan harus bilangan bulat.")
+    .min(0, "Harga satuan tidak boleh negatif.")
+    .max(500_000_000, "Harga satuan terlalu besar.")
+    .optional(),
+  notes: z
+    .string()
+    .trim()
+    .max(200, "Catatan maksimal 200 karakter.")
+    .nullable()
+    .optional(),
+});
+
+export async function GET() {
+  try {
+    await syncInventoryFromReceiptsIfEmpty();
+    const db = getDb();
+    const items = await db
+      .select()
+      .from(inventoryItems)
+      .orderBy(desc(inventoryItems.updatedAt), desc(inventoryItems.id));
+
+    return NextResponse.json({ items });
+  } catch (err) {
+    console.error("GET /api/inventory failed:", err);
+    return NextResponse.json(
+      { error: "Gagal memuat daftar stok bahan." },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Format permintaan tidak valid." },
+      { status: 400 },
+    );
+  }
+
+  const parsed = createInventorySchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error:
+          parsed.error.issues[0]?.message ?? "Data stok bahan tidak valid.",
+      },
+      { status: 400 },
+    );
+  }
+
+  const input = parsed.data;
+  const stockQty = roundQty(input.stockQty);
+  const minStock = roundQty(input.minStock);
+  const computedUnitPrice =
+    input.unitPrice !== undefined
+      ? input.unitPrice
+      : stockQty > 0
+        ? Math.round(input.lastPurchaseTotal / stockQty)
+        : 0;
+
+  try {
+    const db = getDb();
+    const [created] = await db
+      .insert(inventoryItems)
+      .values({
+        name: input.name,
+        category: input.category,
+        unit: input.unit,
+        stockQty,
+        minStock,
+        unitPrice: computedUnitPrice,
+        lastPurchaseTotal: input.lastPurchaseTotal,
+        notes: input.notes && input.notes.length > 0 ? input.notes : null,
+        updatedAt: new Date(),
+      })
+      .returning();
+
+    revalidatePath("/");
+    revalidatePath("/materials");
+    revalidatePath("/orders");
+
+    return NextResponse.json({ item: created }, { status: 201 });
+  } catch (err) {
+    console.error("POST /api/inventory failed:", err);
+    return NextResponse.json(
+      { error: "Gagal menyimpan stok bahan." },
+      { status: 500 },
+    );
+  }
+}

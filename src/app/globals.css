@@ -173,6 +173,38 @@ body {
   will-change: transform;
 }
 
+@keyframes atelier-sway-tl {
+  0%,
+  100% {
+    transform: rotate(0deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(1.15deg) translate3d(1px, 1.5px, 0);
+  }
+}
+
+@keyframes atelier-sway-tr {
+  0%,
+  100% {
+    transform: rotate(0deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(-1.15deg) translate3d(-1px, 1.5px, 0);
+  }
+}
+
+.animate-atelier-sway-tl {
+  animation: atelier-sway-tl 10.5s ease-in-out infinite;
+  transform-origin: top left;
+  will-change: transform;
+}
+
+.animate-atelier-sway-tr {
+  animation: atelier-sway-tr 11.2s ease-in-out 0.8s infinite;
+  transform-origin: top right;
+  will-change: transform;
+}
+
 @keyframes pin-shake {
   0%,
   100% {
@@ -258,6 +290,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .animate-gentle-float,
   .animate-botanical-sway,
+  .animate-atelier-sway-tl,
+  .animate-atelier-sway-tr,
   .animate-route-right,
   .animate-route-left,
   .animate-shimmer-soft {

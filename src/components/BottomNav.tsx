@@ -27,7 +27,7 @@ type NavItem = {
 const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Beranda", icon: Home },
   { href: "/expenses", label: "Belanja", icon: ReceiptText },
-  { href: "/materials", label: "Bahan", icon: Package },
+  { href: "/materials", label: "Stok", icon: Package },
   { href: "/orders", label: "Order", icon: ClipboardList },
 ];
 

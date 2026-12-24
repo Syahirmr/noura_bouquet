@@ -4,6 +4,13 @@ import { m } from "framer-motion";
 import { ChevronRight, Package } from "lucide-react";
 import Link from "next/link";
 import { formatDateID, formatIDR } from "@/lib/format";
+import {
+  formatQty,
+  INVENTORY_CATEGORY_LABELS,
+  INVENTORY_UNIT_SHORT,
+  type InventoryCategory,
+  type InventoryUnit,
+} from "@/lib/inventory";
 import { BloomProfitEmblem, BouquetTagEmblem } from "./BotanicalMarks";
 import { SpringNumber } from "./SpringNumber";
 
@@ -16,13 +23,14 @@ export type BentoReceiptItem = {
   totalAmount: number;
 };
 
-export type BentoMaterialItem = {
+export type BentoStockItem = {
   id: number;
   name: string;
-  storeName: string;
-  qty: number | null;
-  unitPrice: number | null;
-  totalPrice: number;
+  category: InventoryCategory;
+  unit: InventoryUnit;
+  stockQty: number;
+  minStock: number;
+  unitPrice: number;
 };
 
 type DashboardBentoProps = {
@@ -31,7 +39,7 @@ type DashboardBentoProps = {
   orderNetProfit: number;
   doneOrderCount: number;
   recentReceipts: BentoReceiptItem[];
-  topMaterials: BentoMaterialItem[];
+  stockPreview: BentoStockItem[];
 };
 
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
@@ -42,7 +50,7 @@ export function DashboardBento({
   orderNetProfit,
   doneOrderCount,
   recentReceipts,
-  topMaterials,
+  stockPreview,
 }: DashboardBentoProps) {
   return (
     <>
@@ -170,61 +178,93 @@ export function DashboardBento({
         </div>
       </m.section>
 
-      {/* Katalog Bahan /pcs */}
+      {/* Stok Bahan Preview */}
       <m.section
-        aria-label="Katalog Bahan"
+        aria-label="Stok Bahan"
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.46, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
       >
         <div className="mb-2.5 flex items-center justify-between px-1">
           <h2 className="font-serif text-[23px] font-semibold leading-none text-burgundy-dark">
-            Katalog Bahan
+            Stok Bahan
           </h2>
           <Link
             href="/materials"
             className="inline-flex min-h-[44px] items-center gap-0.5 px-1 text-xs font-semibold text-burgundy"
           >
-            Semua /pcs
+            Lihat stok
             <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.2} />
           </Link>
         </div>
 
         <div className="surface-ceramic overflow-hidden rounded-[26px]">
-          {topMaterials.length === 0 ? (
+          {stockPreview.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-muted-plum">
-              Belum ada data harga bahan per pcs.
+              Belum ada stok bahan tercatat.
             </p>
           ) : (
             <ul className="divide-y divide-burgundy/[0.07]">
-              {topMaterials.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex min-h-[68px] items-center gap-3 px-4 py-3.5"
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-pale-pink/80 bg-blush-canvas text-burgundy">
-                    <Package className="h-[17px] w-[17px]" strokeWidth={1.8} />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-burgundy-dark">
-                      {item.name}
-                    </p>
-                    <p className="mt-0.5 truncate text-[11px] text-muted-plum tabular-nums">
-                      {item.storeName} · {item.qty ?? 0} pcs
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <span className="inline-block rounded-full border border-rose-gold/30 bg-pale-pink/55 px-2.5 py-0.5 text-[11px] font-semibold text-burgundy tabular-nums">
-                      {item.unitPrice !== null
-                        ? `${formatIDR(item.unitPrice)}/pcs`
-                        : "-"}
-                    </span>
-                    <p className="mt-0.5 text-[11px] text-muted-plum tabular-nums">
-                      {formatIDR(item.totalPrice)}
-                    </p>
-                  </div>
-                </li>
-              ))}
+              {stockPreview.map((item) => {
+                const isEmpty = item.stockQty <= 0;
+                const isLow = !isEmpty && item.stockQty <= item.minStock;
+                const unitShort = INVENTORY_UNIT_SHORT[item.unit];
+                return (
+                  <li key={item.id}>
+                    <Link
+                      href="/materials"
+                      className="flex min-h-[68px] items-center gap-3 px-4 py-3.5 transition-colors active:bg-pale-pink/25"
+                    >
+                      <span
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
+                          isEmpty
+                            ? "border-danger-text/25 bg-danger-bg text-danger-text"
+                            : isLow
+                              ? "border-amber-500/30 bg-amber-50 text-amber-700"
+                              : "border-pale-pink/80 bg-blush-canvas text-burgundy"
+                        }`}
+                      >
+                        <Package className="h-[17px] w-[17px]" strokeWidth={1.8} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold text-burgundy-dark">
+                          {item.name}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-muted-plum">
+                            {INVENTORY_CATEGORY_LABELS[item.category]}
+                          </span>
+                          {isEmpty ? (
+                            <span className="rounded-full bg-danger-bg px-2 py-0.5 text-[10px] font-semibold text-danger-text">
+                              Habis
+                            </span>
+                          ) : isLow ? (
+                            <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                              Menipis
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <span
+                          className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                            isEmpty
+                              ? "border-danger-text/25 bg-danger-bg text-danger-text"
+                              : isLow
+                                ? "border-amber-500/30 bg-amber-50 text-amber-800"
+                                : "border-rose-gold/30 bg-pale-pink/55 text-burgundy"
+                          }`}
+                        >
+                          {formatQty(item.stockQty)} {unitShort}
+                        </span>
+                        <p className="mt-0.5 text-[11px] text-muted-plum tabular-nums">
+                          {formatIDR(item.unitPrice)}/{unitShort}
+                        </p>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

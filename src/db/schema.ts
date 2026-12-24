@@ -1,5 +1,6 @@
 import {
   boolean,
+  doublePrecision,
   integer,
   pgTable,
   serial,
@@ -48,6 +49,49 @@ export const receiptItems = pgTable("receipt_items", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const inventoryItems = pgTable("inventory_items", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  category: text("category", {
+    enum: ["bunga", "kertas", "pita", "peralatan", "lainnya"],
+  })
+    .notNull()
+    .default("lainnya"),
+  unit: text("unit", {
+    enum: ["pcs", "lembar", "tangkai", "meter", "batang", "roll", "pack"],
+  })
+    .notNull()
+    .default("pcs"),
+  stockQty: doublePrecision("stock_qty").notNull().default(0),
+  minStock: doublePrecision("min_stock").notNull().default(5),
+  unitPrice: integer("unit_price").notNull().default(0),
+  lastPurchaseTotal: integer("last_purchase_total").notNull().default(0),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const bouquetRecipes = pgTable("bouquet_recipes", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull().unique(),
+  defaultSellingPrice: integer("default_selling_price").notNull().default(0),
+  miscCost: integer("misc_cost").notNull().default(0),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const bouquetRecipeItems = pgTable("bouquet_recipe_items", {
+  id: serial("id").primaryKey(),
+  recipeId: integer("recipe_id")
+    .notNull()
+    .references(() => bouquetRecipes.id, { onDelete: "cascade" }),
+  inventoryItemId: integer("inventory_item_id")
+    .notNull()
+    .references(() => inventoryItems.id, { onDelete: "cascade" }),
+  qtyUsed: doublePrecision("qty_used").notNull(),
+});
+
 export const orders = pgTable("orders", {
   id: serial("id").primaryKey(),
   orderDate: text("order_date").notNull(),
@@ -55,6 +99,10 @@ export const orders = pgTable("orders", {
   bouquetName: text("bouquet_name").notNull(),
   sellingPrice: integer("selling_price").notNull(),
   estimatedCogs: integer("estimated_cogs").notNull(),
+  recipeId: integer("recipe_id").references(() => bouquetRecipes.id, {
+    onDelete: "set null",
+  }),
+  miscCost: integer("misc_cost").notNull().default(0),
   status: text("status", {
     enum: ["pending", "done", "cancelled"],
   })
@@ -62,6 +110,22 @@ export const orders = pgTable("orders", {
     .default("pending"),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const orderMaterialUsages = pgTable("order_material_usages", {
+  id: serial("id").primaryKey(),
+  orderId: integer("order_id")
+    .notNull()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  inventoryItemId: integer("inventory_item_id").references(
+    () => inventoryItems.id,
+    { onDelete: "set null" },
+  ),
+  materialName: text("material_name").notNull(),
+  unit: text("unit").notNull(),
+  qtyUsed: doublePrecision("qty_used").notNull(),
+  unitPriceSnapshot: integer("unit_price_snapshot").notNull(),
+  stockDeducted: boolean("stock_deducted").notNull().default(true),
 });
 
 export const profileSettings = pgTable("profile_settings", {
@@ -85,8 +149,20 @@ export type NewReceipt = typeof receipts.$inferInsert;
 export type ReceiptItem = typeof receiptItems.$inferSelect;
 export type NewReceiptItem = typeof receiptItems.$inferInsert;
 
+export type InventoryItem = typeof inventoryItems.$inferSelect;
+export type NewInventoryItem = typeof inventoryItems.$inferInsert;
+
+export type BouquetRecipe = typeof bouquetRecipes.$inferSelect;
+export type NewBouquetRecipe = typeof bouquetRecipes.$inferInsert;
+
+export type BouquetRecipeItem = typeof bouquetRecipeItems.$inferSelect;
+export type NewBouquetRecipeItem = typeof bouquetRecipeItems.$inferInsert;
+
 export type Order = typeof orders.$inferSelect;
 export type NewOrder = typeof orders.$inferInsert;
+
+export type OrderMaterialUsage = typeof orderMaterialUsages.$inferSelect;
+export type NewOrderMaterialUsage = typeof orderMaterialUsages.$inferInsert;
 
 export type ProfileSetting = typeof profileSettings.$inferSelect;
 export type NewProfileSetting = typeof profileSettings.$inferInsert;

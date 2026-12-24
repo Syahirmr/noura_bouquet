@@ -5,10 +5,6 @@ import { Delete, Loader2, ShieldCheck } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  BotanicalDivider,
-  BotanicalHeroWatermark,
-} from "@/components/BotanicalMarks";
 
 const PIN_LENGTH = 6;
 const KEYPAD_DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -127,8 +123,95 @@ export default function PinPage() {
 
   return (
     <main className="relative mx-auto flex h-[100dvh] w-full max-w-md flex-col justify-between overflow-hidden px-6 py-4">
-      {/* Subtle botanical backdrop watermark */}
-      <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -right-10 -top-8 h-56 w-56 text-rose-gold/20" />
+      {/* Top-Left Symmetrical Transparent Floral Corner */}
+      <m.div
+        aria-hidden="true"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none absolute -left-2 -top-2 z-0 w-36 select-none sm:w-40"
+      >
+        <div className="animate-atelier-sway-tl">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/atelier/corner-floral.png"
+            alt=""
+            width={380}
+            height={380}
+            decoding="async"
+            className="h-auto w-full select-none drop-shadow-[0_6px_12px_rgba(91,15,27,0.10)]"
+          />
+        </div>
+      </m.div>
+
+      {/* Top-Right Symmetrical Mirrored Floral Corner */}
+      <m.div
+        aria-hidden="true"
+        initial={{ opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.54, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none absolute -right-2 -top-2 z-0 w-36 select-none sm:w-40"
+      >
+        <div className="animate-atelier-sway-tr">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/atelier/corner-floral.png"
+            alt=""
+            width={380}
+            height={380}
+            decoding="async"
+            className="h-auto w-full -scale-x-100 select-none drop-shadow-[0_6px_12px_rgba(91,15,27,0.10)]"
+          />
+        </div>
+      </m.div>
+
+      {/* Bottom-Left Coquette Cat Die-Cut Sticker (behind z-10 keypad) */}
+      <m.div
+        aria-hidden="true"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 0.9, y: 0 }}
+        transition={{ duration: 0.48, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none absolute bottom-1.5 left-1.5 z-0 w-20 select-none sm:w-24"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/atelier/sticker-cat.png"
+          alt=""
+          width={320}
+          height={320}
+          decoding="async"
+          className="h-auto w-full -rotate-6 select-none drop-shadow-[0_8px_14px_rgba(91,15,27,0.14)]"
+        />
+      </m.div>
+
+      {/* Bottom-Right Coquette Bouquet Die-Cut Sticker (behind z-10 keypad) */}
+      <m.div
+        aria-hidden="true"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 0.9, y: 0 }}
+        transition={{ duration: 0.48, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+        className="pointer-events-none absolute bottom-1.5 right-1.5 z-0 w-20 select-none sm:w-24"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/images/atelier/sticker-bouquet.png"
+          alt=""
+          width={320}
+          height={320}
+          decoding="async"
+          className="h-auto w-full rotate-6 select-none drop-shadow-[0_8px_14px_rgba(91,15,27,0.14)]"
+        />
+      </m.div>
+
+      {/* Warm Radial Studio Spotlight separating foreground medallion & PIN zone */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute left-1/2 top-[29%] z-[5] h-[300px] w-[320px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+        style={{
+          backgroundImage:
+            "radial-gradient(circle, rgba(255, 252, 253, 0.94) 0%, rgba(252, 248, 249, 0.72) 48%, rgba(252, 248, 249, 0) 76%)",
+        }}
+      />
 
       {/* Balanced Center-Flex Brand Medallion & Spring PIN Indicators */}
       <m.div
@@ -137,7 +220,7 @@ export default function PinPage() {
         transition={{ duration: 0.36, ease: [0.23, 1, 0.32, 1] }}
         className="relative z-10 flex flex-1 flex-col items-center justify-center text-center"
       >
-        <div className="surface-velvet mb-3.5 flex h-[74px] w-[74px] items-center justify-center rounded-[24px] p-1.5">
+        <div className="surface-velvet mb-3 flex h-[74px] w-[74px] items-center justify-center rounded-[24px] p-1.5">
           <div className="h-full w-full overflow-hidden rounded-[18px] border border-piggy-pink/40 bg-blush-canvas">
             <Image
               src="/images/logo.png"
@@ -154,15 +237,36 @@ export default function PinPage() {
           Noura Bouquet
         </h1>
 
-        <BotanicalDivider className="mt-2 h-2.5 w-14 text-rose-gold" />
+        {/* Crisp Inline SVG Hairline + Burgundy Petal Diamond Divider */}
+        <svg
+          viewBox="0 0 88 12"
+          fill="none"
+          aria-hidden="true"
+          className="mt-2 h-3 w-20 text-burgundy"
+        >
+          <path
+            d="M2 6H35M53 6H86"
+            stroke="#D98D9A"
+            strokeOpacity="0.65"
+            strokeWidth="1"
+            strokeLinecap="round"
+          />
+          <path
+            d="M44 2.2L47.8 6L44 9.8L40.2 6L44 2.2Z"
+            fill="#5B0F1B"
+            fillOpacity="0.85"
+          />
+          <circle cx="37.2" cy="6" r="1.1" fill="#D98D9A" />
+          <circle cx="50.8" cy="6" r="1.1" fill="#D98D9A" />
+        </svg>
 
-        <p className="mt-2 text-xs font-medium text-muted-plum">
+        <p className="mt-1.5 text-xs font-medium text-muted-plum">
           Masukkan 6 digit PIN untuk membuka ruang operasional
         </p>
 
         {/* Spring-animated PIN dot capsule */}
         <div
-          className={`surface-ceramic mt-4 flex items-center justify-center gap-3.5 rounded-full px-6 py-3.5 ${
+          className={`surface-ceramic mt-3.5 flex items-center justify-center gap-3.5 rounded-full px-6 py-3.5 ${
             isShaking ? "animate-shake" : ""
           }`}
           role="status"
@@ -188,7 +292,7 @@ export default function PinPage() {
           })}
         </div>
 
-        <div className="mt-3 flex min-h-[26px] items-center justify-center">
+        <div className="mt-2.5 flex min-h-[26px] items-center justify-center">
           {isSubmitting ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-pale-pink/55 px-3 py-1 text-xs font-semibold text-burgundy">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -210,7 +314,7 @@ export default function PinPage() {
         </div>
       </m.div>
 
-      {/* Sculptural Ceramic 3x4 Tactile Keypad — fits cleanly inside 360x740 & 390x844 with zero scroll */}
+      {/* Sculptural Ceramic 3x4 Tactile Keypad — zero scroll on 360x740 & 390x844 */}
       <m.section
         aria-label="Keypad PIN"
         initial={{ opacity: 0, y: 12 }}

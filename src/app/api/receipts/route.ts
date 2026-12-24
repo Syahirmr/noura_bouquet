@@ -9,6 +9,7 @@ import {
   receipts,
   type ReceiptItem,
 } from "@/db/schema";
+import { syncPurchasedMaterialsToInventory } from "@/lib/inventory";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -204,9 +205,17 @@ export async function POST(request: NextRequest) {
       )
       .returning();
 
+    // Sync purchased materials into inventory_items (best-effort sequential sync after receipt saved)
+    try {
+      await syncPurchasedMaterialsToInventory(input.items);
+    } catch (syncErr) {
+      console.error("POST /api/receipts inventory sync warning:", syncErr);
+    }
+
     revalidatePath("/");
     revalidatePath("/expenses");
     revalidatePath("/materials");
+    revalidatePath("/orders");
 
     return NextResponse.json(
       {
