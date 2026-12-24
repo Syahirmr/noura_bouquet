@@ -3,7 +3,7 @@ export default function Loading() {
     <div
       aria-busy="true"
       aria-label="Memuat halaman"
-      className="mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-28 pt-3.5"
+      className="animate-skeleton-delayed mx-auto min-h-[100dvh] w-full max-w-md px-4 pb-28 pt-3.5"
     >
       {/* Top Bar Skeleton */}
       <div className="mb-3.5 flex items-center justify-between gap-3">

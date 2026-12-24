@@ -54,3 +54,4 @@ ext.config.ts so orce-dynamic pages compile cleanly.
 - Keep `BottomNav` mounted once in `src/app/layout.tsx` (never inside `template.tsx` or `AppShell`) so its portal and `ResizeObserver` never remount on tab switches.
 - src/app/template.tsx must reset scroll to top on route entry and clear inline transform / will-change-transform after slide completion.
 - drizzle-orm/neon-http is stateless HTTP: do NOT use interactive db.transaction(...); execute sequential queries with proper Zod validation and cleanup on partial failure.
+- Anti-flash tab navigation: delay `loading.tsx` fade-in (`220ms` CSS delay), start directional CSS route glide at `opacity: 0.42` (`240ms`, `backwards` fill, zero lingering `transform`), and keep `experimental.staleTimes.dynamic` enabled in `next.config.ts` so cached tab switches are instant while mutations invalidate via `revalidatePath()` + `router.refresh()`.

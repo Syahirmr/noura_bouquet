@@ -1,0 +1,35 @@
+# ENGINEERING_PLAYBOOK.md — Reusable Lessons Learned (High Performance, Security, Clean Code)
+
+Catatan permanen dari proyek **Noura Bouquet** (Next.js 16 App Router + Tailwind v4 + Neon Postgres + Drizzle + Framer Motion + Gemini AI) agar kesalahan yang sama tidak terulang di proyek berikutnya.
+
+---
+
+## 1. HIGH PERFORMANCE (60–120fps, Ringan, Anti-Lag)
+- **Aset Lokal Wajib Kompres Sebelum Commit:** Jangan pernah taruh file PNG/JPG mentah ukuran MB di `public/` (contoh: `logo.png` sempat 4,1 MB sebelum dikompres jadi 19,8 KB). Kompres otomatis ke ukuran tampilan nyata (logo `<= 320px`, avatar `<= 320x320px`, foto struk OCR `<= 1400px` jaga rasio aspek).
+- **Framer Motion Bundle Diet:** Wajib bungkus app dengan `<LazyMotion features={domAnimation | domMax} strict>` dan hanya pakai `m.*` (hindari import `motion.*` penuh). Gunakan `domMax` hanya jika memakai gesture `drag`. Animasikan properti GPU saja (`transform`, `opacity`, `strokeDashoffset`).
+- **Persistent Navigation di `layout.tsx`:** Jangan taruh `BottomNav` / `Navbar` di dalam `template.tsx` atau `page.tsx`, karena `template.tsx` melakukan *unmount & remount* total tiap pindah halaman. Pasang sekali di `layout.tsx` + pakai *optimistic active state* (`pendingHref`) agar indikator nav merespons di 0ms.
+- **Anti-Kedip (FOSC) & Instan di App Router:**
+  1. Pasang `animation-delay: 220ms` (mulai `opacity: 0`) pada `loading.tsx` agar skeleton tidak berkedip saat respon server cepat.
+  2. Pertimbangkan `experimental.staleTimes.dynamic` (misal 30 detik) untuk tab-navigasi agar bolak-balik tab instan, sambil mengandalkan `revalidatePath` + `router.refresh()` pada setiap mutasi data.
+  3. Hindari memulai transisi halaman dari `opacity: 0` (memicu efek blackout/kedip); mulai dari `opacity: 0.45` dengan micro-glide `translate3d` & `scale(0.992)`.
+- **Zero Hydration Mismatch di `template.tsx`:** Jangan pernah bercabang `className`/`style` memakai hook khusus client (seperti `useReducedMotion()`) pada render pertama SSR. Gunakan CSS `@keyframes` + `@media (prefers-reduced-motion: reduce)` untuk transisi rute.
+
+## 2. SECURITY FIRST (Anti-Bocor, Anti-XSS, Aman di Production)
+- **Kredensial & Env Hygiene:** Jangan pernah kirim `DATABASE_URL`, API key, atau password ke chat AI atau commit ke Git. Verifikasi selalu dengan `git check-ignore -v .env.local`. Gunakan `SESSION_SECRET` minimal 32-byte random hex (`crypto.randomBytes(32).toString('hex')`).
+- **Auth & API Guard (`src/proxy.ts` Next.js 16):** Validasi PIN/Auth wajib di server dengan *constant-time compare* + `HttpOnly; SameSite=Lax; Secure` signed cookie (`HMAC-SHA256` Web Crypto API). Untuk rute `/api/*` yang tidak terautentikasi, balas JSON `401` (bukan HTML redirect ke halaman login).
+- **Proteksi Upload Gambar & Base64:** Tolak tegas `image/svg+xml` (mencegah celah XSS lewat SVG) baik di client maupun regex validasi server, serta kunci batas ukuran payload (misal avatar `<= 120 KB`, struk OCR `<= 2.5 MB`).
+- **AI OCR Human-in-the-Loop & Anti Prompt-Injection:** Jangan pernah *auto-save* hasil ekstraksi AI langsung ke database keuangan. Selalu tampilkan di form review dulu, validasi struktur JSON output AI dengan Zod, dan beri instruksi sistem bahwa teks di dalam gambar adalah data tidak terpercaya.
+- **Finance-Safe Service Worker (PWA):** Jangan pernah men-cache `/api/*`, `/pin`, atau halaman HTML terautentikasi di `sw.js`. Pakai *network-only* dengan fallback `/offline` agar data keuangan tidak pernah basi atau bocor di cache browser, plus pasang security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+
+## 3. CLEAN ARCHITECTURE, UX & INFRASTRUKTUR
+- **CSS Stacking Context Trap (`transform` vs `fixed`):** Elemen `position: fixed` (modal, dock, backdrop) yang berada di dalam parent ber-`transform`, `perspective`, atau `will-change: transform` akan terjebak di dalam kotak parent tersebut dan merusak `z-index` maupun posisi scroll. **Aturan mutlak:** Render semua Dock, Backdrop, dan Modal lewat `createPortal(..., document.body)` dengan tangga Z-index jelas (`z-0` -> `z-10` -> `z-[90]` -> `z-[100]` -> `z-[999]`), dan bersihkan `will-change-transform` setelah animasi selesai.
+- **Keyboard-Safe Mobile Dock:** Pada web mobile, `position: fixed; bottom: 0` akan terdorong naik saat virtual keyboard muncul. Wajib gunakan hook `visualViewport` + `focusin`/`focusout` agar Bottom Nav sembunyi mulus saat mengetik.
+- **Data Integrity & `neon-http`:**
+  - Simpan seluruh nominal uang (IDR) sebagai `integer` (hindari float).
+  - Buat `qty` bersifat *nullable* untuk item non-satuan (misal biaya admin/ongkir) agar kalkulasi harga `/pcs` tidak menghasilkan `Infinity`/`NaN`.
+  - `drizzle-orm/neon-http` bersifat stateless HTTP: hindari `db.transaction()` interaktif; gunakan query sekuensial tervalidasi Zod dengan rollback manual jika insert anak gagal.
+  - Gunakan **Neon Database Branching** (`testing` vs `production`) agar sesi uji coba tidak pernah mengotori data asli.
+- **Next.js 16 & CLI Gotchas:**
+  - Next.js 16 memakai `src/proxy.ts` (bukan `middleware.ts`), dan `cacheComponents` di `next.config.ts` bentrok dengan `export const dynamic = 'force-dynamic'`.
+  - `drizzle-kit` & `tsx` tidak otomatis membaca `.env.local`; wajib panggil `dotenv.config({ path: '.env.local' })` di `drizzle.config.ts` dan `seed.ts`.
+  - Di Windows PowerShell 5.1, selalu tulis file teks dengan `UTF8Encoding $false` (tanpa BOM) agar parser JSON/TS/Markdown tidak error, dan pantau sisa disk sebelum `npm install`/`build` (cegah `ENOSPC`).
