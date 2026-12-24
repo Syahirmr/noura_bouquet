@@ -18,7 +18,10 @@ const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const scannedItemSchema = z.object({
   name: z.string().trim().min(1).max(100),
   category: z.enum(["material", "fee"]).catch("material"),
-  totalPrice: z.number().finite().transform((v) => Math.max(0, Math.round(v))),
+  totalPrice: z
+    .number()
+    .finite()
+    .transform((v) => Math.max(0, Math.round(v))),
   qty: z
     .number()
     .finite()
@@ -77,16 +80,100 @@ Kembalikan HANYA objek JSON valid (tanpa markdown fence, tanpa komentar) dengan 
   "confidenceNote": string singkat bahasa Indonesia jika ada bagian buram/terpotong/ragu atau null
 }
 
-PANDUAN STRUK INDONESIA (TikTok Shop, Shopee, Tokopedia, struk kertas toko fisik):
-1. Normalisasi semua nominal Rupiah ke integer murni tanpa titik/koma desimal (misal "Rp14.900" -> 14900, "Rp 5.997" -> 5997).
+PANDUAN STRUK INDONESIA (TikTok Shop, Shopee, Tokopedia, minimarket, kafe/minuman, struk thermal toko fisik):
+1. Normalisasi semua nominal Rupiah ke integer murni tanpa titik/koma desimal (misal "Rp14.900" -> 14900, "Rp 5.997" -> 5997, "25,000" -> 25000).
 2. "totalPrice" pada setiap item adalah TOTAL harga baris item tersebut (bukan harga satuan, kecuali qty=1). Jika struk hanya menampilkan harga satuan x qty, kalikan agar menjadi totalPrice baris tersebut.
-3. Klasifikasikan ongkir, biaya layanan, biaya admin, biaya penanganan, biaya aplikasi, proteksi pengiriman, atau asuransi sebagai category "fee" dengan qty null.
-4. Untuk bahan kerajinan/buket (category "material"), ekstrak qty (integer > 0) jika jelas tertulis (misal "x2", "100 pcs", "5 lembar", "qty 3"); jika tidak jelas/tidak ada, isi qty null.
-5. Jika ada voucher toko, diskon produk, koin, atau potongan harga, jumlahkan ke "discountAmount" (integer >= 0). Jika tidak ada, isi 0.
+3. Klasifikasikan ongkir, biaya layanan, biaya admin, biaya penanganan, biaya aplikasi, PPN/pajak, service charge, proteksi pengiriman, atau asuransi sebagai category "fee" dengan qty null.
+4. Untuk barang/bahan/produk belanja (category "material"), ekstrak qty (integer > 0) jika jelas tertulis (misal "x2", "2x", "100 pcs", "5 lembar", "qty 3"); jika tidak jelas/tidak ada, isi qty null.
+5. Jika ada voucher toko, diskon produk, koin, promo, atau potongan harga, jumlahkan ke "discountAmount" (integer >= 0). Jika tidak ada, isi 0.
 6. "printedTotal" adalah total pembayaran akhir yang tercetak di struk (setelah diskon & biaya).
-7. Untuk "paymentMethod": e-wallet/VA/QRIS/bank/ShopeePay/DANA/GoPay/Jago/SeaBank -> "Transfer"; tunai/uang cash -> "Cash"; jika tidak terlihat -> null.
-8. Untuk "fundingSource": ekstrak nama bank/e-wallet jika terlihat (misal "Jago", "SeaBank", "DANA", "BCA", "ShopeePay", "Cash"), atau null jika tidak terlihat.
+7. Untuk "paymentMethod": QRIS, GoPay, OVO, DANA, ShopeePay, Debit, Kartu, VA, BCA, BRI, BNI, Mandiri, Jago, SeaBank, atau Transfer -> "Transfer"; tunai/uang cash -> "Cash"; jika tidak terlihat -> null.
+8. Untuk "fundingSource": ekstrak nama bank/e-wallet/kanal pembayaran jika terlihat (misal "QRIS", "Jago", "SeaBank", "DANA", "GoPay", "OVO", "BCA", "ShopeePay", "Debit", "Cash"), atau null jika tidak terlihat.
 9. Jika gambar bukan struk atau sama sekali tidak terbaca, kembalikan items: [] dan jelaskan singkat di "confidenceNote".`;
+
+const UNREADABLE_ERROR_MESSAGE =
+  "Teks struk belum terbaca jelas. Coba potong pinggiran, nyalakan Pertajam Teks, atau foto ulang lebih dekat.";
+
+const AUTH_FORBIDDEN_ERROR_MESSAGE =
+  "Akses API Gemini belum aktif untuk project ini (403). Cek API key di Google AI Studio.";
+
+const QUOTA_EXHAUSTED_ERROR_MESSAGE =
+  "Kuota gratis scan AI harian sedang penuh. Silakan pakai Input Manual atau coba lagi besok.";
+
+const RETRYABLE_HTTP_STATUSES = new Set([404, 429, 503]);
+
+function getModelFallbackChain(): string[] {
+  const configured = process.env.GEMINI_MODEL?.trim();
+  return Array.from(
+    new Set([
+      configured || "gemini-flash-latest",
+      "gemini-flash-lite-latest",
+      "gemini-3.5-flash",
+      "gemini-3.1-flash-lite",
+    ]),
+  );
+}
+
+type ApiErrorInfo = {
+  httpStatus: number | null;
+  apiStatus: string | null;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function extractApiErrorInfo(err: unknown): ApiErrorInfo {
+  let httpStatus: number | null = null;
+  let apiStatus: string | null = null;
+
+  if (isRecord(err)) {
+    if (typeof err.status === "number" && Number.isFinite(err.status)) {
+      httpStatus = err.status;
+    } else if (typeof err.code === "number" && Number.isFinite(err.code)) {
+      httpStatus = err.code;
+    }
+
+    if (typeof err.status === "string" && err.status.trim()) {
+      apiStatus = err.status.trim();
+    } else if (typeof err.code === "string" && err.code.trim()) {
+      apiStatus = err.code.trim();
+    }
+
+    if (isRecord(err.error)) {
+      if (
+        httpStatus === null &&
+        typeof err.error.code === "number" &&
+        Number.isFinite(err.error.code)
+      ) {
+        httpStatus = err.error.code;
+      }
+      if (typeof err.error.status === "string" && err.error.status.trim()) {
+        apiStatus = err.error.status.trim();
+      }
+    }
+  }
+
+  // Some @google/genai errors serialize status JSON inside Error.message
+  if (err instanceof Error && (httpStatus === null || apiStatus === null)) {
+    const msg = err.message;
+    if (httpStatus === null) {
+      const codeMatch =
+        /"code"\s*:\s*(\d{3})/.exec(msg) ?? /\b(400|401|403|404|429|500|502|503)\b/.exec(msg);
+      if (codeMatch) {
+        httpStatus = Number(codeMatch[1]);
+      }
+    }
+    if (apiStatus === null) {
+      const statusMatch = /"status"\s*:\s*"([A-Z_]+)"/.exec(msg);
+      if (statusMatch) {
+        apiStatus = statusMatch[1];
+      }
+    }
+  }
+
+  return { httpStatus, apiStatus };
+}
 
 function extractJsonObject(rawText: string): unknown {
   const trimmed = rawText.trim();
@@ -105,6 +192,172 @@ function extractJsonObject(rawText: string): unknown {
     }
     throw new Error("Respon AI bukan JSON valid.");
   }
+}
+
+function coerceIdrInt(raw: unknown): number | null {
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw)) return null;
+    return Math.max(0, Math.round(raw));
+  }
+  if (typeof raw === "string") {
+    let cleaned = raw.trim();
+    if (!cleaned) return null;
+    cleaned = cleaned.replace(/^rp\.?\s*/i, "").replace(/\s+/g, "");
+    // Strip trailing ,00 or .00 cents on Indonesian/international receipts
+    cleaned = cleaned.replace(/[.,]00$/, "");
+    // If string uses dot/comma purely as thousands separator (e.g. 14.900 or 14,900), strip them
+    const digitsOnly = cleaned.replace(/[^\d]/g, "");
+    if (!digitsOnly) return null;
+    const parsed = Number(digitsOnly);
+    return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : null;
+  }
+  return null;
+}
+
+function coercePositiveQty(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "number") {
+    if (!Number.isFinite(raw)) return null;
+    const rounded = Math.round(raw);
+    return rounded > 0 ? rounded : null;
+  }
+  if (typeof raw === "string") {
+    const match = /(\d+)/.exec(raw);
+    if (!match) return null;
+    const parsed = Number(match[1]);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+function normalizeDate(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (ISO_DATE_REGEX.test(trimmed)) return trimmed;
+
+  // Fallback for DD/MM/YYYY or DD-MM-YYYY
+  const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(trimmed);
+  if (dmy) {
+    const day = dmy[1].padStart(2, "0");
+    const month = dmy[2].padStart(2, "0");
+    const year = dmy[3];
+    const candidate = `${year}-${month}-${day}`;
+    if (ISO_DATE_REGEX.test(candidate)) return candidate;
+  }
+  return null;
+}
+
+const TRANSFER_CHANNEL_REGEX =
+  /\b(qris|gopay|ovo|dana|shopeepay|spay|debit|kredit|credit|card|kartu|bca|bri|bni|mandiri|bsi|cimb|jago|seabank|blu|va|virtual\s*account|transfer|bank|e-?wallet|linkaja|flazz|e-?money|jenius)\b/i;
+
+const CASH_REGEX = /\b(tunai|cash|uang\s*tunai)\b/i;
+
+function normalizePaymentAndFunding(
+  rawMethod: unknown,
+  rawFunding: unknown,
+): { paymentMethod: "Transfer" | "Cash" | null; fundingSource: string | null } {
+  const methodStr = typeof rawMethod === "string" ? rawMethod.trim() : "";
+  const fundingStr = typeof rawFunding === "string" ? rawFunding.trim() : "";
+
+  let paymentMethod: "Transfer" | "Cash" | null = null;
+  let fundingSource: string | null = fundingStr.length > 0 ? fundingStr.slice(0, 60) : null;
+
+  if (methodStr) {
+    if (CASH_REGEX.test(methodStr)) {
+      paymentMethod = "Cash";
+    } else if (TRANSFER_CHANNEL_REGEX.test(methodStr)) {
+      paymentMethod = "Transfer";
+      if (!fundingSource && methodStr.toLowerCase() !== "transfer") {
+        fundingSource = methodStr.slice(0, 60);
+      }
+    }
+  }
+
+  // Infer paymentMethod from fundingSource when method wasn't explicit
+  if (!paymentMethod && fundingSource) {
+    if (CASH_REGEX.test(fundingSource)) {
+      paymentMethod = "Cash";
+    } else if (TRANSFER_CHANNEL_REGEX.test(fundingSource)) {
+      paymentMethod = "Transfer";
+    }
+  }
+
+  return { paymentMethod, fundingSource };
+}
+
+function normalizeCategory(raw: unknown, itemName: string): "material" | "fee" {
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (
+      lower === "fee" ||
+      lower === "biaya" ||
+      lower === "ongkir" ||
+      lower === "tax" ||
+      lower === "pajak"
+    ) {
+      return "fee";
+    }
+    if (lower === "material" || lower === "bahan") {
+      return "material";
+    }
+  }
+  if (
+    /\b(ongkir|ongkos kirim|biaya layanan|biaya admin|administrasi|penanganan|ppn|pajak|tax|service charge|proteksi|asuransi|pb1)\b/i.test(
+      itemName,
+    )
+  ) {
+    return "fee";
+  }
+  return "material";
+}
+
+function normalizeRawScanPayload(raw: unknown): Record<string, unknown> | null {
+  if (!isRecord(raw)) return null;
+
+  const { paymentMethod, fundingSource } = normalizePaymentAndFunding(
+    raw.paymentMethod,
+    raw.fundingSource,
+  );
+
+  const rawItems = Array.isArray(raw.items) ? raw.items : [];
+  const normalizedItems: {
+    name: string;
+    category: "material" | "fee";
+    totalPrice: number;
+    qty: number | null;
+  }[] = [];
+
+  for (const entry of rawItems) {
+    if (!isRecord(entry)) continue;
+    const name = typeof entry.name === "string" ? entry.name.trim() : "";
+    if (!name) continue;
+    const totalPrice = coerceIdrInt(entry.totalPrice) ?? 0;
+    const category = normalizeCategory(entry.category, name);
+    const qty = category === "fee" ? null : coercePositiveQty(entry.qty);
+    normalizedItems.push({
+      name: name.slice(0, 100),
+      category,
+      totalPrice,
+      qty,
+    });
+  }
+
+  return {
+    purchaseDate: normalizeDate(raw.purchaseDate),
+    storeName:
+      typeof raw.storeName === "string" && raw.storeName.trim()
+        ? raw.storeName.trim().slice(0, 80)
+        : null,
+    paymentMethod,
+    fundingSource,
+    discountAmount: coerceIdrInt(raw.discountAmount) ?? 0,
+    printedTotal: coerceIdrInt(raw.printedTotal),
+    items: normalizedItems,
+    confidenceNote:
+      typeof raw.confidenceNote === "string" && raw.confidenceNote.trim()
+        ? raw.confidenceNote.trim().slice(0, 180)
+        : null,
+  };
 }
 
 export async function POST(request: NextRequest) {
@@ -137,84 +390,137 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const ai = new GoogleGenAI({ apiKey });
+  const modelChain = getModelFallbackChain();
 
-  try {
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
-      model,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: "Ekstrak seluruh rincian struk belanja dari gambar berikut ke dalam format JSON sesuai aturan.",
-            },
-            {
-              inlineData: {
-                mimeType: parsedInput.data.mimeType,
-                data: parsedInput.data.imageBase64,
-              },
-            },
-          ],
-        },
-      ],
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        responseMimeType: "application/json",
-        temperature: 0.1,
-      },
-    });
+  let rawText: string | undefined;
+  let lastHttpStatus: number | null = null;
+  let sawQuotaLimit = false;
 
-    const rawText = response.text;
-    if (!rawText) {
-      return NextResponse.json(
-        { error: "AI tidak mengembalikan hasil pembacaan. Coba foto ulang." },
-        { status: 502 },
-      );
-    }
-
-    let jsonPayload: unknown;
+  for (const model of modelChain) {
     try {
-      jsonPayload = extractJsonObject(rawText);
-    } catch {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: "Ekstrak seluruh rincian struk belanja dari gambar berikut ke dalam format JSON sesuai aturan.",
+              },
+              {
+                inlineData: {
+                  mimeType: parsedInput.data.mimeType,
+                  data: parsedInput.data.imageBase64,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
+      });
+
+      rawText = response.text;
+      lastHttpStatus = null;
+      break;
+    } catch (err) {
+      const info = extractApiErrorInfo(err);
+      lastHttpStatus = info.httpStatus;
+
+      // Safe structured diagnostic log (never logs API key, base64, or stack trace)
+      console.warn("[POST /api/receipts/scan] model failed", {
+        model,
+        httpStatus: info.httpStatus,
+        apiStatus: info.apiStatus ?? "UNKNOWN",
+      });
+
+      if (info.httpStatus === 401 || info.httpStatus === 403) {
+        return NextResponse.json(
+          { error: AUTH_FORBIDDEN_ERROR_MESSAGE },
+          { status: 503 },
+        );
+      }
+
+      if (info.httpStatus === 429) {
+        sawQuotaLimit = true;
+      }
+
+      if (info.httpStatus !== null && RETRYABLE_HTTP_STATUSES.has(info.httpStatus)) {
+        continue;
+      }
+
+      if (info.httpStatus === 400) {
+        return NextResponse.json(
+          { error: UNREADABLE_ERROR_MESSAGE },
+          { status: 422 },
+        );
+      }
+
       return NextResponse.json(
-        { error: "Format hasil pembacaan AI tidak dapat diproses. Coba ulangi." },
+        {
+          error:
+            "Gagal memindai struk dengan AI saat ini. Pastikan koneksi stabil lalu coba lagi.",
+        },
         { status: 502 },
       );
     }
+  }
 
-    const validated = scannedReceiptSchema.safeParse(jsonPayload);
-    if (!validated.success) {
+  if (rawText === undefined) {
+    if (sawQuotaLimit || lastHttpStatus === 429) {
       return NextResponse.json(
-        { error: "Data struk dari AI tidak lengkap. Coba foto lebih jelas." },
-        { status: 502 },
+        { error: QUOTA_EXHAUSTED_ERROR_MESSAGE },
+        { status: 429 },
       );
     }
-
-    // Normalize fee items to always have qty: null for clean unitPrice safety
-    const normalizedItems = validated.data.items.map((item) => ({
-      ...item,
-      qty: item.category === "fee" ? null : item.qty,
-    }));
-
-    return NextResponse.json({
-      scan: {
-        ...validated.data,
-        items: normalizedItems,
-      },
-    });
-  } catch (err) {
-    console.error(
-      "POST /api/receipts/scan failed:",
-      err instanceof Error ? err.name : "UnknownError",
-    );
     return NextResponse.json(
       {
         error:
-          "Gagal memindai struk dengan AI saat ini. Pastikan koneksi stabil lalu coba lagi.",
+          "Layanan AI sedang sibuk sementara. Silakan coba lagi beberapa saat atau pakai Input Manual.",
       },
-      { status: 502 },
+      { status: 503 },
     );
   }
+
+  if (!rawText.trim()) {
+    return NextResponse.json(
+      { error: UNREADABLE_ERROR_MESSAGE },
+      { status: 422 },
+    );
+  }
+
+  let jsonPayload: unknown;
+  try {
+    jsonPayload = extractJsonObject(rawText);
+  } catch {
+    return NextResponse.json(
+      { error: UNREADABLE_ERROR_MESSAGE },
+      { status: 422 },
+    );
+  }
+
+  const normalizedPayload = normalizeRawScanPayload(jsonPayload);
+  const validated = scannedReceiptSchema.safeParse(normalizedPayload);
+  if (!validated.success) {
+    return NextResponse.json(
+      { error: UNREADABLE_ERROR_MESSAGE },
+      { status: 422 },
+    );
+  }
+
+  const normalizedItems = validated.data.items.map((item) => ({
+    ...item,
+    qty: item.category === "fee" ? null : item.qty,
+  }));
+
+  return NextResponse.json({
+    scan: {
+      ...validated.data,
+      items: normalizedItems,
+    },
+  });
 }

@@ -1,12 +1,10 @@
 "use client";
 
-import { m, useReducedMotion } from "framer-motion";
+import { m } from "framer-motion";
 import {
   AlertTriangle,
-  Camera,
   Check,
   ChevronRight,
-  ImagePlus,
   Loader2,
   Plus,
   ReceiptText,
@@ -15,11 +13,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDateID, formatIDR, getTodayWibIsoDate } from "@/lib/format";
-import { compressReceiptImage } from "@/lib/image-compress";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
+import {
+  ReceiptScannerModal,
+  type ScannedReceiptResponse,
+} from "./ReceiptScannerModal";
 import { SpringNumber } from "./SpringNumber";
 
 export type ExpenseItemDTO = {
@@ -58,22 +59,6 @@ type DraftItemRow = {
   qtyStr: string;
 };
 
-type ScannedReceiptResponse = {
-  purchaseDate: string | null;
-  storeName: string | null;
-  paymentMethod: "Transfer" | "Cash" | null;
-  fundingSource: string | null;
-  discountAmount: number;
-  printedTotal: number | null;
-  items: {
-    name: string;
-    category: "material" | "fee";
-    totalPrice: number;
-    qty: number | null;
-  }[];
-  confidenceNote: string | null;
-};
-
 type AiReviewMeta = {
   printedTotal: number | null;
   confidenceNote: string | null;
@@ -105,7 +90,6 @@ export function ExpensesClient({
   totalSpent,
 }: ExpensesClientProps) {
   const router = useRouter();
-  const prefersReducedMotion = useReducedMotion();
 
   const [selectedFunding, setSelectedFunding] = useState<string>("Semua");
   const [detailReceipt, setDetailReceipt] = useState<ExpenseReceiptDTO | null>(
@@ -116,15 +100,7 @@ export function ExpensesClient({
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
-
-  // Scanner modal state
   const [scanOpen, setScanOpen] = useState(false);
-  const [scanStage, setScanStage] = useState<"idle" | "compressing" | "scanning">("idle");
-  const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
-  const [scanSizeKb, setScanSizeKb] = useState<number | null>(null);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
-  const galleryInputRef = useRef<HTMLInputElement | null>(null);
 
   // Create/review form state
   const [purchaseDate, setPurchaseDate] = useState(() => getTodayWibIsoDate());
@@ -157,10 +133,6 @@ export function ExpensesClient({
   }, []);
 
   const openScannerModal = useCallback(() => {
-    setScanStage("idle");
-    setScanPreviewUrl(null);
-    setScanSizeKb(null);
-    setScanError(null);
     setCreateOpen(false);
     setScanOpen(true);
   }, []);
@@ -250,46 +222,8 @@ export function ExpensesClient({
       ? aiReviewMeta.printedTotal - draftTotal
       : null;
 
-  const handleReceiptFileSelected = async (
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    setScanError(null);
-    setScanStage("compressing");
-
-    try {
-      const compressed = await compressReceiptImage(file);
-      setScanPreviewUrl(compressed.previewUrl);
-      setScanSizeKb(compressed.sizeKb);
-      setScanStage("scanning");
-
-      const res = await fetch("/api/receipts/scan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          imageBase64: compressed.base64,
-          mimeType: compressed.mimeType,
-        }),
-      });
-
-      const data = (await res.json().catch(() => null)) as {
-        scan?: ScannedReceiptResponse;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !data?.scan) {
-        setScanError(
-          data?.error ?? "Gagal membaca struk dengan AI. Silakan coba lagi.",
-        );
-        setScanStage("idle");
-        return;
-      }
-
-      const scanned = data.scan;
-
+  const handleScanSuccess = useCallback(
+    (scanned: ScannedReceiptResponse, sizeKb: number) => {
       // Populate review form — NEVER auto-save to database without user confirmation
       setPurchaseDate(scanned.purchaseDate ?? getTodayWibIsoDate());
       setStoreName(scanned.storeName ?? "");
@@ -321,21 +255,14 @@ export function ExpensesClient({
       setAiReviewMeta({
         printedTotal: scanned.printedTotal,
         confidenceNote: scanned.confidenceNote,
-        sizeKb: compressed.sizeKb,
+        sizeKb,
       });
 
-      setScanStage("idle");
       setScanOpen(false);
       setCreateOpen(true);
-    } catch (err) {
-      setScanError(
-        err instanceof Error
-          ? err.message
-          : "Gagal memproses foto struk. Coba pilih foto lain.",
-      );
-      setScanStage("idle");
-    }
-  };
+    },
+    [],
+  );
 
   const handleAddRow = () => {
     setRows((prev) => [...prev, createEmptyItemRow(rowCounter)]);
@@ -453,23 +380,6 @@ export function ExpensesClient({
 
   return (
     <>
-      {/* Hidden file inputs for Camera Capture & Gallery Upload */}
-      <input
-        ref={cameraInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        capture="environment"
-        onChange={(e) => void handleReceiptFileSelected(e)}
-        className="hidden"
-      />
-      <input
-        ref={galleryInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        onChange={(e) => void handleReceiptFileSelected(e)}
-        className="hidden"
-      />
-
       {/* Velvet Summary Card with Scan Struk AI + Catat Belanja CTAs */}
       <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4.5 text-blush-canvas">
         <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -bottom-10 -right-8 h-44 w-44 text-piggy-pink/[0.11]" />
@@ -516,7 +426,7 @@ export function ExpensesClient({
       </section>
 
       {/* Funding-source filter pills */}
-      <div className="mb-3.5 flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="scrollbar-rose mb-3.5 flex items-center gap-2 overflow-x-auto pb-1.5">
         {fundingFilters.map((source) => {
           const active = selectedFunding === source;
           return (
@@ -624,133 +534,17 @@ export function ExpensesClient({
         </div>
       )}
 
-      {/* Portaled AI Receipt Scanner Modal */}
-      <CenterModal
+      {/* Portaled CamScanner-Style AI Receipt Scanner Modal */}
+      <ReceiptScannerModal
         open={scanOpen}
-        onClose={() => {
-          if (scanStage === "idle") {
-            setScanOpen(false);
-          }
+        onClose={() => setScanOpen(false)}
+        onScanSuccess={handleScanSuccess}
+        onFallbackManual={() => {
+          setScanOpen(false);
+          resetCreateForm();
+          setCreateOpen(true);
         }}
-        title="Scan Struk AI"
-        subtitle="Foto struk kertas atau screenshot TikTok Shop, Shopee, & Tokopedia"
-      >
-        <div className="space-y-4">
-          {scanStage !== "idle" ? (
-            <div className="space-y-3">
-              <div className="relative mx-auto flex h-56 w-full items-center justify-center overflow-hidden rounded-[22px] border border-pale-pink bg-blush-canvas">
-                {scanPreviewUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={scanPreviewUrl}
-                    alt="Pratinjau struk yang sedang dipindai"
-                    className="h-full w-full object-contain"
-                  />
-                ) : (
-                  <Loader2 className="h-8 w-8 animate-spin text-burgundy" />
-                )}
-
-                {/* GPU-only rose-gold scan beam shimmer */}
-                {!prefersReducedMotion && (
-                  <m.div
-                    aria-hidden="true"
-                    initial={{ y: "-110%" }}
-                    animate={{ y: "240%" }}
-                    transition={{
-                      repeat: Infinity,
-                      repeatType: "reverse",
-                      duration: 1.65,
-                      ease: "easeInOut",
-                    }}
-                    className="pointer-events-none absolute inset-x-0 top-0 h-16 will-change-transform"
-                    style={{
-                      backgroundImage:
-                        "linear-gradient(180deg, rgba(217,141,154,0) 0%, rgba(217,141,154,0.38) 50%, rgba(91,15,27,0.55) 52%, rgba(245,199,208,0) 100%)",
-                    }}
-                  />
-                )}
-
-                {scanSizeKb !== null && (
-                  <span className="absolute right-2.5 top-2.5 rounded-full bg-burgundy-dark/85 px-2.5 py-1 text-[10px] font-semibold text-blush-canvas tabular-nums backdrop-blur-sm">
-                    Terkompresi · {scanSizeKb} KB
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-center gap-2 rounded-2xl border border-pale-pink bg-blush-canvas/85 px-4 py-3 text-xs font-semibold text-burgundy">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>
-                  {scanStage === "compressing"
-                    ? "Mengompresi foto struk..."
-                    : "Gemini AI sedang membaca item & harga..."}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-2.5">
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  transition={SPRING_TAP}
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="surface-velvet flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-[22px] p-4 text-center text-blush-canvas"
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-blush-canvas/15 text-piggy-pink">
-                    <Camera className="h-5 w-5" strokeWidth={1.9} />
-                  </span>
-                  <span className="text-xs font-semibold">Kamera HP</span>
-                  <span className="text-[10px] text-pale-pink/75">
-                    Foto struk langsung
-                  </span>
-                </m.button>
-
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  transition={SPRING_TAP}
-                  onClick={() => galleryInputRef.current?.click()}
-                  className="surface-ceramic flex min-h-[112px] flex-col items-center justify-center gap-2 rounded-[22px] p-4 text-center text-burgundy-dark"
-                >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-piggy-pink/55 text-burgundy">
-                    <ImagePlus className="h-5 w-5" strokeWidth={1.9} />
-                  </span>
-                  <span className="text-xs font-semibold">
-                    Galeri / Screenshot
-                  </span>
-                  <span className="text-[10px] text-muted-plum">
-                    JPG, PNG, atau WebP
-                  </span>
-                </m.button>
-              </div>
-
-              <p className="rounded-2xl border border-pale-pink/80 bg-blush-canvas/75 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-plum">
-                Hasil scan akan selalu masuk ke form{" "}
-                <strong className="text-burgundy-dark">Catat Belanja</strong>{" "}
-                terlebih dulu agar bisa kamu cek &amp; koreksi sebelum disimpan.
-              </p>
-
-              {scanError && (
-                <p className="rounded-2xl bg-danger-bg px-3.5 py-2.5 text-xs font-medium text-danger-text">
-                  {scanError}
-                </p>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setScanOpen(false);
-                  resetCreateForm();
-                  setCreateOpen(true);
-                }}
-                className="min-h-[44px] w-full rounded-2xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy"
-              >
-                Input Manual Saja
-              </button>
-            </>
-          )}
-        </div>
-      </CenterModal>
+      />
 
       {/* Portaled Detail Modal */}
       <CenterModal
