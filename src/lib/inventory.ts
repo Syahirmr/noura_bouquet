@@ -1,11 +1,10 @@
-import { and, asc, desc, eq, gt } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   inventoryBatches,
   inventoryCategories,
   inventoryItems,
   receiptItems,
-  receipts,
   type InventoryBatch,
   type InventoryCategoryRow,
   type InventoryItem,
@@ -311,70 +310,69 @@ export function toBatchDTO(row: InventoryBatch): InventoryBatchDTO {
 
 export async function ensureInventoryBatchesBackfilled(): Promise<void> {
   const db = getDb();
-  const [allItems, existingBatchRefs] = await Promise.all([
-    db.select().from(inventoryItems),
-    db
-      .select({ inventoryItemId: inventoryBatches.inventoryItemId })
-      .from(inventoryBatches),
-  ]);
 
-  if (allItems.length === 0) return;
+  // Lightweight fast-path read check: zero writes executed on normal page reads once backfilled
+  const missingCheck = await db.execute(sql`
+    SELECT 1
+    FROM inventory_items i
+    WHERE i.stock_qty > 0
+      AND NOT EXISTS (
+        SELECT 1
+        FROM inventory_batches b
+        WHERE b.inventory_item_id = i.id
+      )
+    LIMIT 1
+  `);
 
-  const hasBatches = new Set<number>(
-    existingBatchRefs.map((b) => b.inventoryItemId),
-  );
-  const missingItems = allItems.filter(
-    (item) => !hasBatches.has(item.id) && item.stockQty > 0,
-  );
-
-  if (missingItems.length === 0) return;
-
-  const receiptMaterialDates = await db
-    .select({
-      name: receiptItems.name,
-      purchaseDate: receipts.purchaseDate,
-      receiptId: receipts.id,
-    })
-    .from(receiptItems)
-    .innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
-    .where(eq(receiptItems.category, "material"))
-    .orderBy(asc(receipts.purchaseDate), asc(receipts.id));
-
-  const earliestReceiptByName = new Map<
-    string,
-    { purchaseDate: string; receiptId: number }
-  >();
-  for (const row of receiptMaterialDates) {
-    const key = row.name.trim().toLowerCase();
-    if (key && !earliestReceiptByName.has(key)) {
-      earliestReceiptByName.set(key, {
-        purchaseDate: row.purchaseDate,
-        receiptId: row.receiptId,
-      });
-    }
+  if (missingCheck.rows.length === 0) {
+    return;
   }
 
-  for (const item of missingItems) {
-    const match = earliestReceiptByName.get(item.name.trim().toLowerCase());
-    const purchasedDate =
-      match?.purchaseDate ?? getTodayWibDate(item.createdAt);
-    const qty = roundQty(item.stockQty);
-    const totalCost =
-      item.lastPurchaseTotal > 0
-        ? item.lastPurchaseTotal
-        : Math.round(qty * item.unitPrice);
-
-    await db.insert(inventoryBatches).values({
-      inventoryItemId: item.id,
-      receiptId: match?.receiptId ?? null,
-      purchasedDate,
-      initialQty: qty,
-      remainingQty: qty,
-      unitPrice: item.unitPrice,
-      totalCost,
-      source: "backfill",
-    });
-  }
+  // Single atomic race-condition-proof backfill guarded by partial unique index
+  await db.execute(sql`
+    INSERT INTO inventory_batches (
+      inventory_item_id,
+      receipt_id,
+      purchased_date,
+      initial_qty,
+      remaining_qty,
+      unit_price,
+      total_cost,
+      source
+    )
+    SELECT
+      i.id,
+      earliest.receipt_id,
+      COALESCE(
+        earliest.purchase_date,
+        to_char((i.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD')
+      ),
+      ROUND((i.stock_qty)::numeric, 2)::double precision,
+      ROUND((i.stock_qty)::numeric, 2)::double precision,
+      i.unit_price,
+      CASE
+        WHEN i.last_purchase_total > 0 THEN i.last_purchase_total
+        ELSE ROUND(i.stock_qty * i.unit_price)::integer
+      END,
+      'backfill'
+    FROM inventory_items i
+    LEFT JOIN LATERAL (
+      SELECT r.id AS receipt_id, r.purchase_date
+      FROM receipt_items ri
+      INNER JOIN receipts r ON r.id = ri.receipt_id
+      WHERE ri.category = 'material'
+        AND lower(trim(ri.name)) = lower(trim(i.name))
+      ORDER BY r.purchase_date ASC, r.id ASC
+      LIMIT 1
+    ) earliest ON TRUE
+    WHERE i.stock_qty > 0
+      AND NOT EXISTS (
+        SELECT 1
+        FROM inventory_batches b
+        WHERE b.inventory_item_id = i.id
+      )
+    ON CONFLICT DO NOTHING
+  `);
 }
 
 export async function recalculateInventoryItemSummary(

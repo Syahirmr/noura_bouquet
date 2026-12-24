@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   doublePrecision,
@@ -7,6 +8,7 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 export type MiscCostItem = {
@@ -81,26 +83,34 @@ export const inventoryItems = pgTable("inventory_items", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const inventoryBatches = pgTable("inventory_batches", {
-  id: serial("id").primaryKey(),
-  inventoryItemId: integer("inventory_item_id")
-    .notNull()
-    .references(() => inventoryItems.id, { onDelete: "cascade" }),
-  receiptId: integer("receipt_id").references(() => receipts.id, {
-    onDelete: "set null",
-  }),
-  purchasedDate: text("purchased_date").notNull(),
-  initialQty: doublePrecision("initial_qty").notNull(),
-  remainingQty: doublePrecision("remaining_qty").notNull(),
-  unitPrice: integer("unit_price").notNull().default(0),
-  totalCost: integer("total_cost").notNull().default(0),
-  source: text("source", {
-    enum: ["receipt", "manual", "backfill"],
-  })
-    .notNull()
-    .default("manual"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const inventoryBatches = pgTable(
+  "inventory_batches",
+  {
+    id: serial("id").primaryKey(),
+    inventoryItemId: integer("inventory_item_id")
+      .notNull()
+      .references(() => inventoryItems.id, { onDelete: "cascade" }),
+    receiptId: integer("receipt_id").references(() => receipts.id, {
+      onDelete: "set null",
+    }),
+    purchasedDate: text("purchased_date").notNull(),
+    initialQty: doublePrecision("initial_qty").notNull(),
+    remainingQty: doublePrecision("remaining_qty").notNull(),
+    unitPrice: integer("unit_price").notNull().default(0),
+    totalCost: integer("total_cost").notNull().default(0),
+    source: text("source", {
+      enum: ["receipt", "manual", "backfill"],
+    })
+      .notNull()
+      .default("manual"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("inventory_batches_single_backfill_idx")
+      .on(table.inventoryItemId)
+      .where(sql`${table.source} = 'backfill'`),
+  ],
+);
 
 export const bouquetRecipes = pgTable("bouquet_recipes", {
   id: serial("id").primaryKey(),
