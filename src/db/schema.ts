@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   doublePrecision,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -42,20 +43,24 @@ export const receipts = pgTable("receipts", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const receiptItems = pgTable("receipt_items", {
-  id: serial("id").primaryKey(),
-  receiptId: integer("receipt_id")
-    .notNull()
-    .references(() => receipts.id, { onDelete: "cascade" }),
-  name: text("name").notNull(),
-  category: text("category", {
-    enum: ["material", "fee"],
-  }).notNull(),
-  totalPrice: integer("total_price").notNull(),
-  qty: integer("qty"),
-  unitPrice: integer("unit_price"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const receiptItems = pgTable(
+  "receipt_items",
+  {
+    id: serial("id").primaryKey(),
+    receiptId: integer("receipt_id")
+      .notNull()
+      .references(() => receipts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    category: text("category", {
+      enum: ["material", "fee"],
+    }).notNull(),
+    totalPrice: integer("total_price").notNull(),
+    qty: integer("qty"),
+    unitPrice: integer("unit_price"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [index("receipt_items_receipt_idx").on(table.receiptId)],
+);
 
 export const fundingSources = pgTable(
   "funding_sources",
@@ -137,6 +142,12 @@ export const inventoryBatches = pgTable(
     uniqueIndex("inventory_batches_single_backfill_idx")
       .on(table.inventoryItemId)
       .where(sql`${table.source} = 'backfill'`),
+    index("inventory_batches_fifo_lookup_idx").on(
+      table.inventoryItemId,
+      table.purchasedDate,
+      table.id,
+    ),
+    index("inventory_batches_receipt_idx").on(table.receiptId),
   ],
 );
 
@@ -154,60 +165,77 @@ export const bouquetRecipes = pgTable("bouquet_recipes", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const bouquetRecipeItems = pgTable("bouquet_recipe_items", {
-  id: serial("id").primaryKey(),
-  recipeId: integer("recipe_id")
-    .notNull()
-    .references(() => bouquetRecipes.id, { onDelete: "cascade" }),
-  inventoryItemId: integer("inventory_item_id")
-    .notNull()
-    .references(() => inventoryItems.id, { onDelete: "cascade" }),
-  qtyUsed: doublePrecision("qty_used").notNull(),
-});
+export const bouquetRecipeItems = pgTable(
+  "bouquet_recipe_items",
+  {
+    id: serial("id").primaryKey(),
+    recipeId: integer("recipe_id")
+      .notNull()
+      .references(() => bouquetRecipes.id, { onDelete: "cascade" }),
+    inventoryItemId: integer("inventory_item_id")
+      .notNull()
+      .references(() => inventoryItems.id, { onDelete: "cascade" }),
+    qtyUsed: doublePrecision("qty_used").notNull(),
+  },
+  (table) => [index("bouquet_recipe_items_recipe_idx").on(table.recipeId)],
+);
 
-export const orders = pgTable("orders", {
-  id: serial("id").primaryKey(),
-  orderDate: text("order_date").notNull(),
-  customerName: text("customer_name").notNull(),
-  bouquetName: text("bouquet_name").notNull(),
-  sellingPrice: integer("selling_price").notNull(),
-  estimatedCogs: integer("estimated_cogs").notNull(),
-  recipeId: integer("recipe_id").references(() => bouquetRecipes.id, {
-    onDelete: "set null",
-  }),
-  miscCost: integer("misc_cost").notNull().default(0),
-  miscCostItems: jsonb("misc_cost_items")
-    .$type<MiscCostItem[]>()
-    .notNull()
-    .default([]),
-  status: text("status", {
-    enum: ["pending", "done", "cancelled"],
-  })
-    .notNull()
-    .default("pending"),
-  notes: text("notes"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const orders = pgTable(
+  "orders",
+  {
+    id: serial("id").primaryKey(),
+    orderDate: text("order_date").notNull(),
+    customerName: text("customer_name").notNull(),
+    bouquetName: text("bouquet_name").notNull(),
+    sellingPrice: integer("selling_price").notNull(),
+    estimatedCogs: integer("estimated_cogs").notNull(),
+    recipeId: integer("recipe_id").references(() => bouquetRecipes.id, {
+      onDelete: "set null",
+    }),
+    miscCost: integer("misc_cost").notNull().default(0),
+    miscCostItems: jsonb("misc_cost_items")
+      .$type<MiscCostItem[]>()
+      .notNull()
+      .default([]),
+    status: text("status", {
+      enum: ["pending", "done", "cancelled"],
+    })
+      .notNull()
+      .default("pending"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("orders_status_created_idx").on(table.status, table.createdAt),
+  ],
+);
 
-export const orderMaterialUsages = pgTable("order_material_usages", {
-  id: serial("id").primaryKey(),
-  orderId: integer("order_id")
-    .notNull()
-    .references(() => orders.id, { onDelete: "cascade" }),
-  inventoryItemId: integer("inventory_item_id").references(
-    () => inventoryItems.id,
-    { onDelete: "set null" },
-  ),
-  batchId: integer("batch_id").references(() => inventoryBatches.id, {
-    onDelete: "set null",
-  }),
-  batchDateSnapshot: text("batch_date_snapshot"),
-  materialName: text("material_name").notNull(),
-  unit: text("unit").notNull(),
-  qtyUsed: doublePrecision("qty_used").notNull(),
-  unitPriceSnapshot: integer("unit_price_snapshot").notNull(),
-  stockDeducted: boolean("stock_deducted").notNull().default(true),
-});
+export const orderMaterialUsages = pgTable(
+  "order_material_usages",
+  {
+    id: serial("id").primaryKey(),
+    orderId: integer("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    inventoryItemId: integer("inventory_item_id").references(
+      () => inventoryItems.id,
+      { onDelete: "set null" },
+    ),
+    batchId: integer("batch_id").references(() => inventoryBatches.id, {
+      onDelete: "set null",
+    }),
+    batchDateSnapshot: text("batch_date_snapshot"),
+    materialName: text("material_name").notNull(),
+    unit: text("unit").notNull(),
+    qtyUsed: doublePrecision("qty_used").notNull(),
+    unitPriceSnapshot: integer("unit_price_snapshot").notNull(),
+    stockDeducted: boolean("stock_deducted").notNull().default(true),
+  },
+  (table) => [
+    index("order_material_usages_order_idx").on(table.orderId),
+    index("order_material_usages_item_idx").on(table.inventoryItemId),
+  ],
+);
 
 export const profileSettings = pgTable("profile_settings", {
   id: serial("id").primaryKey(),
