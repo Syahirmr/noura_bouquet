@@ -282,6 +282,7 @@ export type ReceiptMaterialSyncInput = {
   category: "material" | "fee";
   totalPrice: number;
   qty: number | null;
+  inventoryItemId?: number | null;
 };
 
 export type ReceiptMaterialSyncMeta = {
@@ -679,8 +680,10 @@ export async function syncPurchasedMaterialsToInventory(
 
   const db = getDb();
   const existingRows = await db.select().from(inventoryItems);
+  const existingById = new Map<number, InventoryItem>();
   const existingByName = new Map<string, InventoryItem>();
   for (const row of existingRows) {
+    existingById.set(row.id, row);
     existingByName.set(row.name.trim().toLowerCase(), row);
   }
 
@@ -695,7 +698,13 @@ export async function syncPurchasedMaterialsToInventory(
     const addedQty = item.qty && item.qty > 0 ? item.qty : 1;
     const computedUnitPrice = Math.round(item.totalPrice / addedQty);
 
-    const existing = existingByName.get(key);
+    // Matching priority: 1) Explicit inventoryItemId, 2) Case-insensitive trimmed name, 3) New item
+    const matchedById =
+      item.inventoryItemId !== null && item.inventoryItemId !== undefined
+        ? existingById.get(item.inventoryItemId)
+        : undefined;
+    const existing = matchedById ?? existingByName.get(key);
+
     if (existing) {
       await db
         .update(inventoryItems)
@@ -716,7 +725,8 @@ export async function syncPurchasedMaterialsToInventory(
       });
 
       if (refreshed) {
-        existingByName.set(key, refreshed);
+        existingById.set(refreshed.id, refreshed);
+        existingByName.set(refreshed.name.trim().toLowerCase(), refreshed);
       }
     } else {
       const [inserted] = await db
@@ -744,7 +754,9 @@ export async function syncPurchasedMaterialsToInventory(
           receiptId,
           source: "receipt",
         });
-        existingByName.set(key, refreshed ?? inserted);
+        const finalRow = refreshed ?? inserted;
+        existingById.set(finalRow.id, finalRow);
+        existingByName.set(finalRow.name.trim().toLowerCase(), finalRow);
       }
     }
   }

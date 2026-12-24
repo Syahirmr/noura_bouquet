@@ -5,12 +5,14 @@ import {
   AlertTriangle,
   Check,
   ChevronRight,
+  Link2,
   Loader2,
   Plus,
   ReceiptText,
   ScanLine,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -44,11 +46,19 @@ export type ExpenseReceiptDTO = {
   items: ExpenseItemDTO[];
 };
 
+export type ExistingInventoryOption = {
+  id: number;
+  name: string;
+  unit: string;
+  category: string;
+};
+
 type ExpensesClientProps = {
   receipts: ExpenseReceiptDTO[];
   budgetName: string;
   initialBudgetAmount: number;
   totalSpent: number;
+  existingInventory: ExistingInventoryOption[];
 };
 
 type DraftItemRow = {
@@ -57,6 +67,7 @@ type DraftItemRow = {
   category: "material" | "fee";
   totalPriceStr: string;
   qtyStr: string;
+  inventoryItemId: number | null;
 };
 
 type AiReviewMeta = {
@@ -75,7 +86,179 @@ function createEmptyItemRow(seed: number): DraftItemRow {
     category: "material",
     totalPriceStr: "",
     qtyStr: "",
+    inventoryItemId: null,
   };
+}
+
+const FLORIST_TOKEN_ALIASES: Record<string, string> = {
+  styrofoam: "sterofoam",
+  sterofom: "sterofoam",
+  styroform: "sterofoam",
+  gabus: "sterofoam",
+  selopan: "cellophane",
+  selofan: "cellophane",
+  cellopane: "cellophane",
+  celophane: "cellophane",
+  tisu: "tissue",
+  tisyu: "tissue",
+  solasi: "solatip",
+  selotip: "solatip",
+  isolasi: "solatip",
+  ribbon: "pita",
+  flower: "bunga",
+  flowers: "bunga",
+  plastic: "plastik",
+  pipa: "pipe",
+  kawat: "pipe",
+  bulu: "pipe",
+  glue: "lem",
+  gluestick: "lem",
+  tembak: "tembak",
+};
+
+const MARKETPLACE_NOISE_TOKENS = new Set([
+  "pcs",
+  "pc",
+  "pack",
+  "pak",
+  "lembar",
+  "lbr",
+  "meter",
+  "mtr",
+  "roll",
+  "rol",
+  "batang",
+  "btg",
+  "tangkai",
+  "isi",
+  "murah",
+  "promo",
+  "cod",
+  "ready",
+  "stok",
+  "stock",
+  "cm",
+  "mm",
+  "ukuran",
+  "size",
+  "warna",
+  "motif",
+  "polos",
+  "premium",
+  "tebal",
+  "kecil",
+  "besar",
+  "mini",
+  "jumbo",
+  "dan",
+  "untuk",
+  "buket",
+  "bouquet",
+]);
+
+function normalizeFloristTokens(raw: string): string[] {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2 && !/^\d+$/.test(tok))
+    .map((tok) => FLORIST_TOKEN_ALIASES[tok] ?? tok)
+    .filter((tok) => !MARKETPLACE_NOISE_TOKENS.has(tok));
+  return Array.from(new Set(cleaned));
+}
+
+function editDistanceAtMost2(a: string, b: string): number {
+  const lenA = a.length;
+  const lenB = b.length;
+  if (Math.abs(lenA - lenB) > 2) return 3;
+  const prev = new Array<number>(lenB + 1);
+  const curr = new Array<number>(lenB + 1);
+  for (let j = 0; j <= lenB; j += 1) prev[j] = j;
+  for (let i = 1; i <= lenA; i += 1) {
+    curr[0] = i;
+    let rowMin = curr[0];
+    for (let j = 1; j <= lenB; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      if (curr[j] < rowMin) rowMin = curr[j];
+    }
+    if (rowMin > 2) return 3;
+    for (let j = 0; j <= lenB; j += 1) prev[j] = curr[j];
+  }
+  return prev[lenB];
+}
+
+type InventoryMatchResult =
+  | { kind: "exact"; item: ExistingInventoryOption }
+  | { kind: "fuzzy"; item: ExistingInventoryOption }
+  | null;
+
+function findBestInventoryMatch(
+  rawName: string,
+  inventory: ExistingInventoryOption[],
+): InventoryMatchResult {
+  const normalized = rawName.trim().toLowerCase();
+  if (!normalized || inventory.length === 0) return null;
+
+  for (const item of inventory) {
+    if (item.name.trim().toLowerCase() === normalized) {
+      return { kind: "exact", item };
+    }
+  }
+
+  const queryTokens = normalizeFloristTokens(normalized);
+  if (queryTokens.length === 0) return null;
+  const queryCanonical = queryTokens.join(" ");
+
+  let bestItem: ExistingInventoryOption | null = null;
+  let bestScore = 0;
+
+  for (const item of inventory) {
+    const itemTokens = normalizeFloristTokens(item.name);
+    if (itemTokens.length === 0) continue;
+    const itemCanonical = itemTokens.join(" ");
+
+    // Strong canonical equivalence (e.g. "Styrofoam 2cm" -> "Sterofoam")
+    if (queryCanonical === itemCanonical) {
+      return { kind: "fuzzy", item };
+    }
+
+    let matchedCount = 0;
+    for (const qt of queryTokens) {
+      const hasMatch = itemTokens.some(
+        (it) =>
+          it === qt ||
+          (qt.length >= 4 &&
+            it.length >= 4 &&
+            (it.includes(qt) ||
+              qt.includes(it) ||
+              editDistanceAtMost2(qt, it) <= 2)),
+      );
+      if (hasMatch) matchedCount += 1;
+    }
+
+    if (matchedCount === 0) continue;
+
+    const minLen = Math.min(queryTokens.length, itemTokens.length);
+    const maxLen = Math.max(queryTokens.length, itemTokens.length);
+    const overlapRatio = matchedCount / minLen;
+    const jaccard = matchedCount / (queryTokens.length + itemTokens.length - matchedCount);
+    const score = overlapRatio * 0.7 + jaccard * 0.3;
+
+    // Require strong token alignment so unrelated items don't false-trigger
+    const qualifies =
+      (minLen === 1 && matchedCount === 1 && maxLen <= 3) ||
+      (minLen >= 2 && overlapRatio >= 0.75);
+
+    if (qualifies && score > bestScore) {
+      bestScore = score;
+      bestItem = item;
+    }
+  }
+
+  return bestItem && bestScore >= 0.55
+    ? { kind: "fuzzy", item: bestItem }
+    : null;
 }
 
 function parseNumericInput(raw: string): number {
@@ -88,8 +271,14 @@ export function ExpensesClient({
   budgetName,
   initialBudgetAmount,
   totalSpent,
+  existingInventory,
 }: ExpensesClientProps) {
   const router = useRouter();
+
+  const inventoryById = useMemo(
+    () => new Map(existingInventory.map((inv) => [inv.id, inv])),
+    [existingInventory],
+  );
 
   const [selectedFunding, setSelectedFunding] = useState<string>("Semua");
   const [detailReceipt, setDetailReceipt] = useState<ExpenseReceiptDTO | null>(
@@ -244,6 +433,7 @@ export function ExpensesClient({
             category: item.category,
             totalPriceStr: String(item.totalPrice),
             qtyStr: item.qty && item.qty > 0 ? String(item.qty) : "",
+            inventoryItemId: null,
           })),
         );
         setRowCounter(scanned.items.length + 2);
@@ -300,11 +490,22 @@ export function ExpensesClient({
       const totalPrice = parseNumericInput(row.totalPriceStr);
       const qtyDigits = row.qtyStr.replace(/[^\d]/g, "");
       const qty = qtyDigits.length > 0 ? Number(qtyDigits) : null;
+      const trimmedItemName = row.name.trim();
+      const autoMatch =
+        row.category === "material" && row.inventoryItemId === null
+          ? findBestInventoryMatch(trimmedItemName, existingInventory)
+          : null;
+      const resolvedInventoryId =
+        row.category === "material"
+          ? (row.inventoryItemId ??
+            (autoMatch?.kind === "exact" ? autoMatch.item.id : null))
+          : null;
       return {
-        name: row.name.trim(),
+        name: trimmedItemName,
         category: row.category,
         totalPrice,
         qty,
+        inventoryItemId: resolvedInventoryId,
       };
     });
 
@@ -867,6 +1068,12 @@ export function ExpensesClient({
               </button>
             </div>
 
+            <datalist id="noura-expense-inventory-names">
+              {existingInventory.map((inv) => (
+                <option key={inv.id} value={inv.name} />
+              ))}
+            </datalist>
+
             <div className="space-y-2.5">
               {rows.map((row, idx) => {
                 const priceNum = parseNumericInput(row.totalPriceStr);
@@ -874,6 +1081,23 @@ export function ExpensesClient({
                 const qtyNum = qtyDigits.length > 0 ? Number(qtyDigits) : null;
                 const unitPrice =
                   qtyNum && qtyNum > 0 ? Math.round(priceNum / qtyNum) : null;
+
+                const isMaterial = row.category === "material";
+                const manualLinkedItem =
+                  isMaterial && row.inventoryItemId !== null
+                    ? (inventoryById.get(row.inventoryItemId) ?? null)
+                    : null;
+                const matchResult =
+                  isMaterial && manualLinkedItem === null
+                    ? findBestInventoryMatch(row.name, existingInventory)
+                    : null;
+                const effectiveLinkedItem =
+                  manualLinkedItem ??
+                  (matchResult?.kind === "exact" ? matchResult.item : null);
+                const fuzzySuggestion =
+                  manualLinkedItem === null && matchResult?.kind === "fuzzy"
+                    ? matchResult.item
+                    : null;
 
                 return (
                   <div
@@ -896,7 +1120,13 @@ export function ExpensesClient({
                               key={cat.id}
                               type="button"
                               onClick={() =>
-                                handleUpdateRow(row.key, { category: cat.id })
+                                handleUpdateRow(row.key, {
+                                  category: cat.id,
+                                  inventoryItemId:
+                                    cat.id === "fee"
+                                      ? null
+                                      : row.inventoryItemId,
+                                })
                               }
                               className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-colors ${
                                 row.category === cat.id
@@ -931,6 +1161,11 @@ export function ExpensesClient({
 
                     <input
                       type="text"
+                      list={
+                        isMaterial
+                          ? "noura-expense-inventory-names"
+                          : undefined
+                      }
                       required
                       maxLength={100}
                       value={row.name}
@@ -979,6 +1214,81 @@ export function ExpensesClient({
                         />
                       </div>
                     </div>
+
+                    {/* Smart Receipt-to-FIFO Stock Link Bar (material rows only) */}
+                    {isMaterial && existingInventory.length > 0 && (
+                      <div className="mt-2 space-y-1.5 border-t border-pale-pink/70 pt-2">
+                        {effectiveLinkedItem && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl bg-profit-bg/80 px-2.5 py-1.5 text-[10.5px] font-semibold text-profit-text">
+                            <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                              <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} />
+                              <span className="truncate">
+                                Masuk kloter FIFO: {effectiveLinkedItem.name}
+                              </span>
+                            </span>
+                            {manualLinkedItem && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateRow(row.key, {
+                                    inventoryItemId: null,
+                                  })
+                                }
+                                aria-label="Lepas tautan stok lama"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-card-white/80 text-profit-text"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        {fuzzySuggestion && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateRow(row.key, {
+                                inventoryItemId: fuzzySuggestion.id,
+                              })
+                            }
+                            className="inline-flex min-h-[30px] max-w-full items-center gap-1.5 rounded-full border border-rose-gold/55 bg-pale-pink/55 px-2.5 py-1 text-[10.5px] font-semibold text-burgundy transition-colors active:bg-piggy-pink/70"
+                          >
+                            <Link2 className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              Gabung ke &ldquo;{fuzzySuggestion.name}&rdquo;?
+                            </span>
+                          </button>
+                        )}
+
+                        <div className="flex items-center gap-1.5">
+                          <Link2 className="h-3 w-3 shrink-0 text-muted-plum" />
+                          <select
+                            aria-label={`Tautkan item ${idx + 1} ke stok studio`}
+                            value={
+                              effectiveLinkedItem
+                                ? String(effectiveLinkedItem.id)
+                                : ""
+                            }
+                            onChange={(e) => {
+                              const rawVal = e.target.value;
+                              handleUpdateRow(row.key, {
+                                inventoryItemId: rawVal ? Number(rawVal) : null,
+                              });
+                            }}
+                            className="h-8 min-w-0 flex-1 rounded-lg border border-pale-pink/90 bg-card-white px-2 text-[10.5px] font-medium text-burgundy-dark outline-none focus:border-rose-gold"
+                          >
+                            <option value="">
+                              Stok: Buat bahan baru
+                            </option>
+                            {existingInventory.map((inv) => (
+                              <option key={inv.id} value={inv.id}>
+                                Gabung ke: {inv.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}

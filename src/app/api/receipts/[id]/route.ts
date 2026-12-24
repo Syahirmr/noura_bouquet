@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { receipts } from "@/db/schema";
+import { inventoryBatches, receipts } from "@/db/schema";
+import { recalculateInventoryItemSummary } from "@/lib/inventory";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -27,6 +28,25 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
 
   try {
     const db = getDb();
+
+    // Find linked FIFO batches before deleting the receipt
+    const linkedBatches = await db
+      .select()
+      .from(inventoryBatches)
+      .where(eq(inventoryBatches.receiptId, receiptId));
+
+    const affectedItemIds = new Set<number>();
+
+    // Delete only completely untouched batches; keep partially/fully consumed batches for order history
+    for (const batch of linkedBatches) {
+      if (Math.abs(batch.remainingQty - batch.initialQty) < 0.001) {
+        await db
+          .delete(inventoryBatches)
+          .where(eq(inventoryBatches.id, batch.id));
+        affectedItemIds.add(batch.inventoryItemId);
+      }
+    }
+
     const [deleted] = await db
       .delete(receipts)
       .where(eq(receipts.id, receiptId))
@@ -39,9 +59,15 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       );
     }
 
+    // Recalculate materialized stock summaries for every affected inventory item
+    for (const itemId of affectedItemIds) {
+      await recalculateInventoryItemSummary(itemId);
+    }
+
     revalidatePath("/");
     revalidatePath("/expenses");
     revalidatePath("/materials");
+    revalidatePath("/orders");
 
     return NextResponse.json({ ok: true, id: deleted.id });
   } catch (err) {

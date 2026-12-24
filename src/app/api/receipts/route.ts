@@ -31,6 +31,7 @@ const receiptItemInputSchema = z.object({
     .min(1, "Jumlah qty minimal 1.")
     .max(1_000_000, "Jumlah qty terlalu besar.")
     .nullable(),
+  inventoryItemId: z.number().int().positive().nullable().optional(),
 });
 
 const createReceiptSchema = z.object({
