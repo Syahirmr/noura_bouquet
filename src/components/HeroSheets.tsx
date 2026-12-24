@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { formatIDR } from "@/lib/format";
 import { compressAvatarImage } from "@/lib/image-compress";
-import { BottomSheet } from "./BottomSheet";
+import { CenterModal } from "./CenterModal";
 
 export type HeroProfile = {
   displayName: string;
@@ -87,7 +87,7 @@ export function EditNoteSheet({
   };
 
   return (
-    <BottomSheet
+    <CenterModal
       open={open}
       onClose={onClose}
       title="Catatan Hari Ini"
@@ -152,7 +152,7 @@ export function EditNoteSheet({
           </m.button>
         </div>
       </form>
-    </BottomSheet>
+    </CenterModal>
   );
 }
 
@@ -277,7 +277,7 @@ export function EditProfileSheet({
   };
 
   return (
-    <BottomSheet
+    <CenterModal
       open={open}
       onClose={onClose}
       title="Edit Profil & Foto"
@@ -429,7 +429,7 @@ export function EditProfileSheet({
           Simpan Profil
         </m.button>
       </form>
-    </BottomSheet>
+    </CenterModal>
   );
 }
 
@@ -531,7 +531,7 @@ export function BudgetManagerSheet({
   };
 
   return (
-    <BottomSheet
+    <CenterModal
       open={open}
       onClose={onClose}
       title="Atur Modal"
@@ -702,6 +702,6 @@ export function BudgetManagerSheet({
           {tab === "topup" ? "Tambahkan ke Modal" : "Simpan Perubahan Modal"}
         </m.button>
       </form>
-    </BottomSheet>
+    </CenterModal>
   );
 }

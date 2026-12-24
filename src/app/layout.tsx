@@ -46,7 +46,13 @@ export default function RootLayout({
       className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} h-full`}
     >
       <body className="min-h-full font-sans text-burgundy-dark antialiased">
-        <MotionProvider>{children}</MotionProvider>
+        <div
+          aria-hidden="true"
+          className="paper-grain pointer-events-none fixed inset-0 z-0"
+        />
+        <div className="relative z-10">
+          <MotionProvider>{children}</MotionProvider>
+        </div>
       </body>
     </html>
   );
