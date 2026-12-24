@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { inventoryItems } from "@/db/schema";
+import { getOrSeedFundingSources } from "@/lib/funding-sources";
 
 export const maxDuration = 30;
 
@@ -393,32 +394,46 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Load existing studio material names (best-effort) so Gemini normalizes variants into unified FIFO items
+  // Load existing studio material names & funding sources (best-effort) for smart normalization
   let existingMaterialNames: string[] = [];
+  let existingWalletNames: string[] = [];
   try {
     const db = getDb();
-    const invRows = await db
-      .select({ name: inventoryItems.name })
-      .from(inventoryItems)
-      .orderBy(asc(inventoryItems.name))
-      .limit(150);
+    const [invRows, walletRows] = await Promise.all([
+      db
+        .select({ name: inventoryItems.name })
+        .from(inventoryItems)
+        .orderBy(asc(inventoryItems.name))
+        .limit(150),
+      getOrSeedFundingSources(),
+    ]);
     existingMaterialNames = invRows
       .map((r) => r.name.trim())
       .filter((name) => name.length > 0);
+    existingWalletNames = walletRows
+      .map((w) => w.name.trim())
+      .filter((name) => name.length > 0);
   } catch {
-    // Proceed cleanly even if studio stock lookup is unavailable
+    // Proceed cleanly even if studio reference lookup is unavailable
   }
 
-  const systemInstructionWithStock =
-    existingMaterialNames.length > 0
-      ? `${SYSTEM_INSTRUCTION}
+  let systemInstructionWithContext = SYSTEM_INSTRUCTION;
+  if (existingMaterialNames.length > 0) {
+    systemInstructionWithContext += `
 
 DAFTAR NAMA BAHAN STUDIO YANG SUDAH ADA (untuk normalisasi kloter FIFO):
 ${existingMaterialNames.join(", ")}
 ATURAN NORMALISASI NAMA BAHAN:
 - Jika item bahan pada struk jelas merujuk ke salah satu bahan di daftar studio di atas (abaikan kata promo marketplace, dimensi/ukuran, atau variasi ejaan ringan seperti "Styrofoam" vs "Sterofoam", "Selopan" vs "Cellophane", "Tisu" vs "Tissue"), gunakan NAMA PERSIS seperti di daftar studio agar kloter FIFO tidak terpecah.
-- Jika item adalah bahan baru yang belum ada di daftar studio, tetap tuliskan nama bahan yang bersih dan ringkas seperti biasa.`
-      : SYSTEM_INSTRUCTION;
+- Jika item adalah bahan baru yang belum ada di daftar studio, tetap tuliskan nama bahan yang bersih dan ringkas seperti biasa.`;
+  }
+  if (existingWalletNames.length > 0) {
+    systemInstructionWithContext += `
+
+DAFTAR SUMBER DANA / DOMPET STUDIO:
+${existingWalletNames.join(", ")}
+- Jika kanal pembayaran pada struk jelas cocok dengan salah satu dompet studio di atas (misal Jago -> "Jago Bebe" jika sesuai, atau Tunai -> "Cash"), utamakan nama dari daftar dompet studio di atas pada field "fundingSource".`;
+  }
 
   const ai = new GoogleGenAI({ apiKey });
   const modelChain = getModelFallbackChain();
@@ -448,7 +463,7 @@ ATURAN NORMALISASI NAMA BAHAN:
           },
         ],
         config: {
-          systemInstruction: systemInstructionWithStock,
+          systemInstruction: systemInstructionWithContext,
           responseMimeType: "application/json",
           temperature: 0.1,
         },

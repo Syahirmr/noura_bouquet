@@ -9,35 +9,42 @@ import {
 import { LogoutButton } from "@/components/LogoutButton";
 import { getDb } from "@/db";
 import { budgets, inventoryItems, receiptItems, receipts } from "@/db/schema";
+import { getOrSeedFundingSources } from "@/lib/funding-sources";
 
 export const dynamic = "force-dynamic";
 
 export default async function ExpensesPage() {
   const db = getDb();
 
-  const [activeBudgetRows, allReceipts, allItems, allInventory] =
-    await Promise.all([
-      db
-        .select()
-        .from(budgets)
-        .where(eq(budgets.isActive, true))
-        .orderBy(desc(budgets.id))
-        .limit(1),
-      db
-        .select()
-        .from(receipts)
-        .orderBy(desc(receipts.purchaseDate), desc(receipts.id)),
-      db.select().from(receiptItems).orderBy(asc(receiptItems.id)),
-      db
-        .select({
-          id: inventoryItems.id,
-          name: inventoryItems.name,
-          unit: inventoryItems.unit,
-          category: inventoryItems.category,
-        })
-        .from(inventoryItems)
-        .orderBy(asc(inventoryItems.name), asc(inventoryItems.id)),
-    ]);
+  const [
+    activeBudgetRows,
+    allReceipts,
+    allItems,
+    allInventory,
+    fundingSources,
+  ] = await Promise.all([
+    db
+      .select()
+      .from(budgets)
+      .where(eq(budgets.isActive, true))
+      .orderBy(desc(budgets.id))
+      .limit(1),
+    db
+      .select()
+      .from(receipts)
+      .orderBy(desc(receipts.purchaseDate), desc(receipts.id)),
+    db.select().from(receiptItems).orderBy(asc(receiptItems.id)),
+    db
+      .select({
+        id: inventoryItems.id,
+        name: inventoryItems.name,
+        unit: inventoryItems.unit,
+        category: inventoryItems.category,
+      })
+      .from(inventoryItems)
+      .orderBy(asc(inventoryItems.name), asc(inventoryItems.id)),
+    getOrSeedFundingSources(),
+  ]);
 
   const budget =
     activeBudgetRows[0] ??
@@ -115,6 +122,7 @@ export default async function ExpensesPage() {
         initialBudgetAmount={budget?.initialAmount ?? 0}
         totalSpent={budgetSpent}
         existingInventory={existingInventory}
+        fundingSources={fundingSources}
       />
     </AppShell>
   );

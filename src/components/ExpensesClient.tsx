@@ -7,9 +7,11 @@ import {
   ChevronRight,
   Link2,
   Loader2,
+  Pencil,
   Plus,
   ReceiptText,
   ScanLine,
+  Settings2,
   Sparkles,
   Trash2,
   X,
@@ -17,6 +19,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatDateID, formatIDR, getTodayWibIsoDate } from "@/lib/format";
+import type { FundingSourceDTO } from "@/lib/funding-sources";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
 import {
@@ -59,6 +62,7 @@ type ExpensesClientProps = {
   initialBudgetAmount: number;
   totalSpent: number;
   existingInventory: ExistingInventoryOption[];
+  fundingSources: FundingSourceDTO[];
 };
 
 type DraftItemRow = {
@@ -77,7 +81,6 @@ type AiReviewMeta = {
 };
 
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
-const DEFAULT_FUNDING_SUGGESTIONS = ["Jago Bebe", "Dana Mpit", "Tabungan"];
 
 function createEmptyItemRow(seed: number): DraftItemRow {
   return {
@@ -272,6 +275,7 @@ export function ExpensesClient({
   initialBudgetAmount,
   totalSpent,
   existingInventory,
+  fundingSources,
 }: ExpensesClientProps) {
   const router = useRouter();
 
@@ -287,6 +291,21 @@ export function ExpensesClient({
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  // Funding Source Manager Modal state
+  const [walletModalOpen, setWalletModalOpen] = useState(false);
+  const [newWalletName, setNewWalletName] = useState("");
+  const [newWalletMethod, setNewWalletMethod] = useState<"Transfer" | "Cash">(
+    "Transfer",
+  );
+  const [walletAdding, setWalletAdding] = useState(false);
+  const [editingWalletId, setEditingWalletId] = useState<number | null>(null);
+  const [editWalletName, setEditWalletName] = useState("");
+  const [editWalletMethod, setEditWalletMethod] = useState<"Transfer" | "Cash">(
+    "Transfer",
+  );
+  const [walletBusyId, setWalletBusyId] = useState<number | null>(null);
+  const [walletError, setWalletError] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
@@ -367,29 +386,45 @@ export function ExpensesClient({
   }, [openScannerModal, resetCreateForm]);
 
   const fundingFilters = useMemo(() => {
-    const unique = new Set<string>();
-    for (const r of receipts) {
-      if (r.fundingSource.trim()) {
-        unique.add(r.fundingSource.trim());
+    const seenLower = new Set<string>();
+    const list: string[] = ["Semua"];
+    for (const src of fundingSources) {
+      const trimmed = src.name.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (!seenLower.has(lower)) {
+        seenLower.add(lower);
+        list.push(trimmed);
       }
     }
-    return ["Semua", ...Array.from(unique)];
-  }, [receipts]);
-
-  const fundingSuggestions = useMemo(() => {
-    const merged = new Set<string>();
+    // Preserve historical/deleted wallet names present on existing receipts
     for (const r of receipts) {
-      if (r.fundingSource.trim()) merged.add(r.fundingSource.trim());
+      const trimmed = r.fundingSource.trim();
+      if (!trimmed) continue;
+      const lower = trimmed.toLowerCase();
+      if (!seenLower.has(lower)) {
+        seenLower.add(lower);
+        list.push(trimmed);
+      }
     }
-    for (const fallback of DEFAULT_FUNDING_SUGGESTIONS) {
-      merged.add(fallback);
+    return list;
+  }, [fundingSources, receipts]);
+
+  const walletUsageCount = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of receipts) {
+      const key = r.fundingSource.trim().toLowerCase();
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    return Array.from(merged).slice(0, 6);
+    return counts;
   }, [receipts]);
 
   const filteredReceipts = useMemo(() => {
     if (selectedFunding === "Semua") return receipts;
-    return receipts.filter((r) => r.fundingSource === selectedFunding);
+    const targetLower = selectedFunding.trim().toLowerCase();
+    return receipts.filter(
+      (r) => r.fundingSource.trim().toLowerCase() === targetLower,
+    );
   }, [receipts, selectedFunding]);
 
   const filteredTotal = useMemo(
@@ -579,6 +614,119 @@ export function ExpensesClient({
     }
   };
 
+  // Funding Source CRUD handlers
+  const handleAddWallet = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const trimmed = newWalletName.trim();
+    if (!trimmed) {
+      setWalletError("Nama sumber dana wajib diisi.");
+      return;
+    }
+
+    setWalletAdding(true);
+    setWalletError(null);
+    try {
+      const res = await fetch("/api/funding-sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmed,
+          defaultPaymentMethod: newWalletMethod,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setWalletError(data?.error ?? "Gagal menambah sumber dana.");
+        return;
+      }
+
+      setNewWalletName("");
+      setNewWalletMethod("Transfer");
+      router.refresh();
+    } catch {
+      setWalletError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setWalletAdding(false);
+    }
+  };
+
+  const handleSaveWalletEdit = async (wallet: FundingSourceDTO) => {
+    const trimmed = editWalletName.trim();
+    if (!trimmed) {
+      setWalletError("Nama sumber dana tidak boleh kosong.");
+      return;
+    }
+
+    setWalletBusyId(wallet.id);
+    setWalletError(null);
+    try {
+      const res = await fetch(`/api/funding-sources/${wallet.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: trimmed,
+          defaultPaymentMethod: editWalletMethod,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setWalletError(data?.error ?? "Gagal mengubah sumber dana.");
+        return;
+      }
+
+      if (
+        selectedFunding.trim().toLowerCase() ===
+        wallet.name.trim().toLowerCase()
+      ) {
+        setSelectedFunding(trimmed);
+      }
+      setEditingWalletId(null);
+      setEditWalletName("");
+      router.refresh();
+    } catch {
+      setWalletError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setWalletBusyId(null);
+    }
+  };
+
+  const handleDeleteWallet = async (wallet: FundingSourceDTO) => {
+    if (fundingSources.length <= 1) return;
+    setWalletBusyId(wallet.id);
+    setWalletError(null);
+    try {
+      const res = await fetch(`/api/funding-sources/${wallet.id}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setWalletError(data?.error ?? "Gagal menghapus sumber dana.");
+        return;
+      }
+
+      if (
+        selectedFunding.trim().toLowerCase() ===
+        wallet.name.trim().toLowerCase()
+      ) {
+        setSelectedFunding("Semua");
+      }
+      router.refresh();
+    } catch {
+      setWalletError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setWalletBusyId(null);
+    }
+  };
+
   return (
     <>
       {/* Velvet Summary Card with Scan Struk AI + Catat Belanja CTAs */}
@@ -626,8 +774,8 @@ export function ExpensesClient({
         </div>
       </section>
 
-      {/* Funding-source filter pills */}
-      <div className="scrollbar-rose mb-3.5 flex items-center gap-2 overflow-x-auto pb-1.5">
+      {/* Dynamic Funding-Source Filter Pills + Manage Sources Pill */}
+      <div className="scrollbar-rose mb-3.5 flex items-center gap-1.5 overflow-x-auto pb-1.5">
         {fundingFilters.map((source) => {
           const active = selectedFunding === source;
           return (
@@ -637,7 +785,7 @@ export function ExpensesClient({
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
               onClick={() => setSelectedFunding(source)}
-              className={`min-h-[40px] shrink-0 rounded-full px-4 text-xs font-semibold transition-colors ${
+              className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
                 active
                   ? "btn-burgundy text-blush-canvas"
                   : "surface-ceramic text-muted-plum"
@@ -647,6 +795,22 @@ export function ExpensesClient({
             </m.button>
           );
         })}
+
+        <m.button
+          type="button"
+          whileTap={{ scale: 0.95 }}
+          transition={SPRING_TAP}
+          onClick={() => {
+            setWalletError(null);
+            setEditingWalletId(null);
+            setWalletModalOpen(true);
+          }}
+          aria-label="Atur sumber dana"
+          className="inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy"
+        >
+          <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
+          Sumber
+        </m.button>
       </div>
 
       {/* Filter context line */}
@@ -734,6 +898,201 @@ export function ExpensesClient({
           ))}
         </div>
       )}
+
+      {/* Portaled Atur Sumber Dana Modal */}
+      <CenterModal
+        open={walletModalOpen}
+        onClose={() => {
+          setWalletModalOpen(false);
+          setEditingWalletId(null);
+          setWalletError(null);
+        }}
+        title="Atur Sumber Dana"
+        subtitle="Tambah, ubah nama, atau atur metode default tiap dompet studio"
+      >
+        <div className="space-y-4">
+          <form onSubmit={handleAddWallet} className="space-y-2.5">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={40}
+                value={newWalletName}
+                onChange={(e) => setNewWalletName(e.target.value)}
+                placeholder="Misal: SeaBank, ShopeePay, Kas Kecil"
+                className="h-11 flex-1 rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+              />
+              <m.button
+                type="submit"
+                whileTap={{ scale: 0.95 }}
+                transition={SPRING_TAP}
+                disabled={walletAdding}
+                className="btn-burgundy inline-flex h-11 shrink-0 items-center gap-1 rounded-2xl px-4 text-xs font-semibold text-blush-canvas disabled:opacity-60"
+              >
+                {walletAdding ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" strokeWidth={2.2} />
+                )}
+                Tambah
+              </m.button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-pale-pink/80 bg-blush-canvas/65 px-3 py-1.5">
+              <span className="text-[11px] font-medium text-muted-plum">
+                Metode default
+              </span>
+              <div className="inline-flex rounded-xl border border-pale-pink bg-card-white p-0.5">
+                {(["Transfer", "Cash"] as const).map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setNewWalletMethod(method)}
+                    className={`min-h-[28px] rounded-lg px-3 text-[11px] font-semibold transition-colors ${
+                      newWalletMethod === method
+                        ? "bg-burgundy text-blush-canvas"
+                        : "text-muted-plum"
+                    }`}
+                  >
+                    {method}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </form>
+
+          {walletError && (
+            <p className="rounded-2xl bg-danger-bg px-3.5 py-2 text-xs font-medium text-danger-text">
+              {walletError}
+            </p>
+          )}
+
+          <ul className="divide-y divide-burgundy/[0.07] rounded-2xl border border-pale-pink/80 bg-blush-canvas/65">
+            {fundingSources.map((wallet) => {
+              const count =
+                walletUsageCount.get(wallet.name.trim().toLowerCase()) ?? 0;
+              const isEditing = editingWalletId === wallet.id;
+              const isBusy = walletBusyId === wallet.id;
+              const isOnlyOne = fundingSources.length <= 1;
+
+              return (
+                <li
+                  key={wallet.id}
+                  className="px-3.5 py-2.5"
+                >
+                  {isEditing ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          maxLength={40}
+                          value={editWalletName}
+                          onChange={(e) => setEditWalletName(e.target.value)}
+                          className="h-9 flex-1 rounded-xl border border-rose-gold bg-card-white px-2.5 text-xs font-semibold text-burgundy-dark outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSaveWalletEdit(wallet)}
+                          aria-label="Simpan perubahan sumber dana"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-burgundy text-blush-canvas disabled:opacity-50"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-4 w-4" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setEditingWalletId(null)}
+                          aria-label="Batal ubah sumber dana"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-pale-pink bg-card-white text-muted-plum"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] text-muted-plum">
+                          Default metode bayar
+                        </span>
+                        <div className="inline-flex rounded-lg border border-pale-pink bg-card-white p-0.5">
+                          {(["Transfer", "Cash"] as const).map((method) => (
+                            <button
+                              key={method}
+                              type="button"
+                              onClick={() => setEditWalletMethod(method)}
+                              className={`rounded-md px-2.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                                editWalletMethod === method
+                                  ? "bg-burgundy text-blush-canvas"
+                                  : "text-muted-plum"
+                              }`}
+                            >
+                              {method}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex min-h-[42px] items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-semibold text-burgundy-dark">
+                            {wallet.name}
+                          </span>
+                          <span className="shrink-0 rounded-full border border-pale-pink bg-card-white px-2 py-0.5 text-[9.5px] font-semibold text-burgundy">
+                            {wallet.defaultPaymentMethod}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted-plum tabular-nums">
+                          {count} struk
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setEditingWalletId(wallet.id);
+                            setEditWalletName(wallet.name);
+                            setEditWalletMethod(wallet.defaultPaymentMethod);
+                            setWalletError(null);
+                          }}
+                          aria-label={`Ubah sumber dana ${wallet.name}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-pale-pink bg-card-white text-burgundy"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isBusy || isOnlyOne}
+                          onClick={() => void handleDeleteWallet(wallet)}
+                          aria-label={`Hapus sumber dana ${wallet.name}`}
+                          className="flex h-9 w-9 items-center justify-center rounded-xl border border-danger-text/20 bg-danger-bg/65 text-danger-text disabled:opacity-35"
+                        >
+                          {isBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+
+          <p className="text-[11px] leading-snug text-muted-plum">
+            Ubah nama otomatis memperbarui label pada riwayat belanja. Menghapus
+            sumber dana tidak menghapus catatan struk lama.
+          </p>
+        </div>
+      </CenterModal>
 
       {/* Portaled CamScanner-Style AI Receipt Scanner Modal */}
       <ReceiptScannerModal
@@ -1015,27 +1374,45 @@ export function ExpensesClient({
           </div>
 
           <div>
-            <label
-              htmlFor="exp-funding"
-              className="mb-1 block text-xs font-semibold text-burgundy-dark"
-            >
-              Sumber Dana
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="exp-funding"
+                className="text-xs font-semibold text-burgundy-dark"
+              >
+                Sumber Dana
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setWalletError(null);
+                  setEditingWalletId(null);
+                  setWalletModalOpen(true);
+                }}
+                className="text-[11px] font-semibold text-burgundy underline underline-offset-2"
+              >
+                Atur Sumber
+              </button>
+            </div>
             <div className="mb-2 flex flex-wrap gap-1.5">
-              {fundingSuggestions.map((src) => {
-                const selected = fundingSource === src;
+              {fundingSources.map((src) => {
+                const selected =
+                  fundingSource.trim().toLowerCase() ===
+                  src.name.trim().toLowerCase();
                 return (
                   <button
-                    key={src}
+                    key={src.id}
                     type="button"
-                    onClick={() => setFundingSource(src)}
+                    onClick={() => {
+                      setFundingSource(src.name);
+                      setPaymentMethod(src.defaultPaymentMethod);
+                    }}
                     className={`min-h-[34px] rounded-full border px-3 text-[11px] font-semibold transition-colors ${
                       selected
                         ? "border-burgundy bg-piggy-pink/65 text-burgundy"
                         : "border-pale-pink bg-card-white text-muted-plum"
                     }`}
                   >
-                    {src}
+                    {src.name}
                   </button>
                 );
               })}
@@ -1044,7 +1421,7 @@ export function ExpensesClient({
               id="exp-funding"
               type="text"
               required
-              maxLength={60}
+              maxLength={50}
               value={fundingSource}
               onChange={(e) => setFundingSource(e.target.value)}
               placeholder="Atau ketik sumber dana lain..."

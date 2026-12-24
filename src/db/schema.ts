@@ -57,6 +57,26 @@ export const receiptItems = pgTable("receipt_items", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const fundingSources = pgTable(
+  "funding_sources",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    defaultPaymentMethod: text("default_payment_method", {
+      enum: ["Transfer", "Cash"],
+    })
+      .notNull()
+      .default("Transfer"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("funding_sources_lower_name_idx").on(
+      sql`lower(btrim(${table.name}))`,
+    ),
+  ],
+);
+
 export const inventoryCategories = pgTable("inventory_categories", {
   id: serial("id").primaryKey(),
   slug: text("slug").notNull().unique(),
@@ -209,6 +229,9 @@ export type NewReceipt = typeof receipts.$inferInsert;
 
 export type ReceiptItem = typeof receiptItems.$inferSelect;
 export type NewReceiptItem = typeof receiptItems.$inferInsert;
+
+export type FundingSourceRow = typeof fundingSources.$inferSelect;
+export type NewFundingSourceRow = typeof fundingSources.$inferInsert;
 
 export type InventoryCategoryRow = typeof inventoryCategories.$inferSelect;
 export type NewInventoryCategoryRow = typeof inventoryCategories.$inferInsert;
