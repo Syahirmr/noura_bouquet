@@ -216,6 +216,11 @@ export function MaterialsClient({
   const [editingBatchId, setEditingBatchId] = useState<number | null>(null);
   const [batchDateDraft, setBatchDateDraft] = useState("");
   const [batchSavingId, setBatchSavingId] = useState<number | null>(null);
+  const [restockOpen, setRestockOpen] = useState(false);
+  const [rDate, setRDate] = useState(todayWib);
+  const [rQtyStr, setRQtyStr] = useState("");
+  const [rTotalStr, setRTotalStr] = useState("");
+  const [rSaving, setRSaving] = useState(false);
   const [eSaving, setESaving] = useState(false);
   const [eAdjusting, setEAdjusting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -250,9 +255,21 @@ export function MaterialsClient({
     setENotes(item.notes ?? "");
     setEditingBatchId(null);
     setBatchDateDraft("");
+    setRestockOpen(false);
+    setRDate(todayWib);
+    setRQtyStr("");
+    setRTotalStr("");
     setConfirmDelete(false);
     setEError(null);
   };
+
+  const matchedExistingItem = useMemo(() => {
+    const normalized = cName.trim().toLowerCase();
+    if (!normalized) return null;
+    return (
+      items.find((it) => it.name.trim().toLowerCase() === normalized) ?? null
+    );
+  }, [cName, items]);
 
   const summary = useMemo(() => {
     let emptyCount = 0;
@@ -354,7 +371,24 @@ export function MaterialsClient({
 
   const handleCreateNameChange = (val: string) => {
     setCName(val);
-    if (val.trim().length >= 2) {
+    const trimmed = val.trim();
+    const existingMatch = trimmed
+      ? items.find(
+          (it) => it.name.trim().toLowerCase() === trimmed.toLowerCase(),
+        )
+      : null;
+
+    if (existingMatch) {
+      if (!cCategoryTouched && categoryLabelMap.has(existingMatch.category)) {
+        setCCategory(existingMatch.category);
+      }
+      if (!cUnitTouched) {
+        setCUnit(existingMatch.unit);
+      }
+      return;
+    }
+
+    if (trimmed.length >= 2) {
       if (!cCategoryTouched) {
         const inferred = inferInventoryCategory(val);
         if (categoryLabelMap.has(inferred)) {
@@ -478,6 +512,62 @@ export function MaterialsClient({
       setEError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
       setBatchSavingId(null);
+    }
+  };
+
+  const rQtyNum = parseDecimalInput(rQtyStr);
+  const rTotalNum = parseIntInput(rTotalStr);
+  const rAutoUnitPrice =
+    rQtyNum > 0
+      ? Math.round(rTotalNum / rQtyNum)
+      : (editingItem?.unitPrice ?? 0);
+
+  const handleSaveRestockBatch = async () => {
+    if (!editingItem || rSaving) return;
+    if (rQtyNum <= 0) {
+      setEError("Jumlah restock harus lebih dari 0.");
+      return;
+    }
+
+    setRSaving(true);
+    setEError(null);
+    try {
+      const res = await fetch(`/api/inventory/${editingItem.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addBatch: {
+            purchasedDate: rDate || todayWib,
+            qty: rQtyNum,
+            totalCost: rTotalNum,
+            unitPrice: rAutoUnitPrice,
+          },
+        }),
+      });
+
+      const data = (await res.json().catch(() => null)) as {
+        item?: InventoryItemDTO;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.item) {
+        setEError(data?.error ?? "Gagal menambah kloter restock.");
+        return;
+      }
+
+      setEditingItem(data.item);
+      setEStockStr(String(roundQty(data.item.stockQty)));
+      setEUnitPriceStr(String(data.item.unitPrice));
+      setETotalStr(String(data.item.lastPurchaseTotal));
+      setRestockOpen(false);
+      setRDate(todayWib);
+      setRQtyStr("");
+      setRTotalStr("");
+      router.refresh();
+    } catch {
+      setEError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setRSaving(false);
     }
   };
 
@@ -1176,27 +1266,144 @@ export function MaterialsClient({
               </p>
             </div>
 
-            {/* Active FIFO Batches Section */}
+            {/* Active FIFO Batches + Inline + Restock Section */}
             {(() => {
               const activeBatches = sortBatchesFifo(editingItem.batches).filter(
                 (b) => b.remainingQty > 0,
               );
               const unitShort = INVENTORY_UNIT_SHORT[editingItem.unit];
-              if (activeBatches.length === 0) return null;
 
               return (
                 <div className="rounded-2xl border border-pale-pink/90 bg-card-white p-3">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-burgundy-dark">
+                    <div className="flex items-center gap-1.5">
                       <Layers className="h-3.5 w-3.5 text-burgundy" />
-                      Kloter Aktif (FIFO)
-                    </span>
-                    <span className="text-[10.5px] font-medium text-muted-plum tabular-nums">
-                      {activeBatches.length} kloter
-                    </span>
+                      <span className="text-xs font-semibold text-burgundy-dark">
+                        Kloter Aktif (FIFO)
+                      </span>
+                      <span className="text-[10.5px] font-medium text-muted-plum tabular-nums">
+                        · {activeBatches.length} kloter
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRestockOpen((v) => !v);
+                        setEError(null);
+                      }}
+                      className={`inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+                        restockOpen
+                          ? "border-burgundy bg-burgundy text-blush-canvas"
+                          : "border-rose-gold/50 bg-pale-pink/40 text-burgundy"
+                      }`}
+                    >
+                      <Plus className="h-3 w-3" strokeWidth={2.3} />
+                      Restock
+                    </button>
                   </div>
 
-                  <ul className="space-y-1.5">
+                  {/* Inline Restock Form */}
+                  {restockOpen && (
+                    <div className="mb-2.5 space-y-2 rounded-xl border border-rose-gold/45 bg-pale-pink/25 p-2.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label
+                            htmlFor="restock-date"
+                            className="mb-1 block text-[10.5px] font-semibold text-burgundy-dark"
+                          >
+                            Tanggal Beli
+                          </label>
+                          <input
+                            id="restock-date"
+                            type="date"
+                            value={rDate}
+                            onChange={(e) => setRDate(e.target.value)}
+                            className="h-9 w-full rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs font-medium text-burgundy-dark outline-none focus:border-rose-gold"
+                          />
+                        </div>
+                        <div>
+                          <label
+                            htmlFor="restock-qty"
+                            className="mb-1 block text-[10.5px] font-semibold text-burgundy-dark"
+                          >
+                            Jumlah ({unitShort})
+                          </label>
+                          <input
+                            id="restock-qty"
+                            type="text"
+                            inputMode="decimal"
+                            value={rQtyStr}
+                            onChange={(e) =>
+                              setRQtyStr(sanitizeDecimalTyping(e.target.value))
+                            }
+                            placeholder="10"
+                            className="h-9 w-full rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="restock-total"
+                            className="text-[10.5px] font-semibold text-burgundy-dark"
+                          >
+                            Total Harga (Rp)
+                          </label>
+                          {rQtyNum > 0 && (
+                            <span className="text-[10px] font-semibold text-burgundy tabular-nums">
+                              ≈ {formatIDR(rAutoUnitPrice)}/{unitShort}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          id="restock-total"
+                          type="text"
+                          inputMode="numeric"
+                          value={rTotalStr}
+                          onChange={(e) =>
+                            setRTotalStr(e.target.value.replace(/[^\d]/g, ""))
+                          }
+                          placeholder="15000"
+                          className="h-9 w-full rounded-xl border border-pale-pink bg-card-white px-2.5 text-xs font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={rSaving}
+                          onClick={() => setRestockOpen(false)}
+                          className="min-h-[36px] flex-1 rounded-xl border border-pale-pink bg-card-white text-[11px] font-semibold text-muted-plum"
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          disabled={rSaving}
+                          onClick={() => void handleSaveRestockBatch()}
+                          className="btn-burgundy flex min-h-[36px] flex-[1.5] items-center justify-center gap-1.5 rounded-xl px-3 text-[11px] font-semibold text-blush-canvas disabled:opacity-60"
+                        >
+                          {rSaving ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Check className="h-3.5 w-3.5" strokeWidth={2.2} />
+                          )}
+                          Simpan Restock
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeBatches.length === 0 ? (
+                    <p className="py-1 text-[11px] text-muted-plum">
+                      Belum ada kloter aktif. Klik{" "}
+                      <strong className="text-burgundy">+ Restock</strong> di
+                      atas untuk menambah stok masuk baru.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1.5">
                     {activeBatches.map((batch, idx) => {
                       const isEditingThis = editingBatchId === batch.id;
                       const isSavingThis = batchSavingId === batch.id;
@@ -1290,6 +1497,7 @@ export function MaterialsClient({
                       );
                     })}
                   </ul>
+                  )}
                 </div>
               );
             })()}
@@ -1551,6 +1759,7 @@ export function MaterialsClient({
             <input
               id="add-inv-name"
               type="text"
+              list="noura-existing-material-names"
               required
               maxLength={100}
               value={cName}
@@ -1558,6 +1767,17 @@ export function MaterialsClient({
               placeholder="Misal: Pita Satin Blush, Lem Tembak, Pipe Pink"
               className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
             />
+            <datalist id="noura-existing-material-names">
+              {items.map((it) => (
+                <option key={it.id} value={it.name} />
+              ))}
+            </datalist>
+            {matchedExistingItem && (
+              <p className="mt-1.5 rounded-xl border border-rose-gold/40 bg-pale-pink/45 px-3 py-1.5 text-[11px] font-medium leading-snug text-burgundy">
+                Bahan ini sudah ada — otomatis masuk sebagai stok masuk baru
+                (kloter FIFO).
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">

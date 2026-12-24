@@ -960,9 +960,13 @@ export function OrdersClient({
                                 <span className="min-w-0 truncate tabular-nums">
                                   {u.materialName} · {formatQty(u.qtyUsed)}{" "}
                                   {unitShort} @{formatIDR(u.unitPriceSnapshot)}
-                                  {u.batchDateSnapshot
-                                    ? ` (${formatShortIndoDate(u.batchDateSnapshot)})`
-                                    : ""}
+                                  {u.batchId === null ? (
+                                    <span className="ml-1 font-semibold text-amber-700">
+                                      (stok kurang · est.)
+                                    </span>
+                                  ) : u.batchDateSnapshot ? (
+                                    ` (${formatShortIndoDate(u.batchDateSnapshot)})`
+                                  ) : null}
                                 </span>
                                 <span className="shrink-0 font-semibold tabular-nums">
                                   {formatIDR(
@@ -1449,20 +1453,27 @@ export function OrdersClient({
                         </div>
                       </div>
 
-                      {/* Multi-Batch Auto-FIFO Breakdown Pill */}
-                      {slices.length > 1 && (
+                      {/* Multi-Batch / Shortfall Auto-FIFO Breakdown Pill */}
+                      {(slices.length > 1 || sim?.hasShortfall) && (
                         <div className="mt-1.5 rounded-lg border border-rose-gold/30 bg-pale-pink/35 px-2 py-1 text-[10px] leading-snug text-burgundy-dark tabular-nums">
                           <span className="font-bold text-burgundy">
                             Auto-FIFO:{" "}
                           </span>
-                          {slices
-                            .map((s) => {
-                              const dateTag = s.purchasedDate
-                                ? ` (${formatShortIndoDate(s.purchasedDate)})`
-                                : " (estimasi)";
-                              return `${formatQty(s.qtyUsed)} ${unitShort} @${formatIDR(s.unitPrice)}${dateTag}`;
-                            })
-                            .join(" + ")}{" "}
+                          {slices.map((s, idx) => (
+                            <span key={`${s.batchId ?? "shortfall"}-${idx}`}>
+                              {idx > 0 ? " + " : ""}
+                              {formatQty(s.qtyUsed)} {unitShort} @
+                              {formatIDR(s.unitPrice)}
+                              {s.batchId === null ? (
+                                <span className="font-semibold text-amber-800">
+                                  {" "}
+                                  (stok kurang · est.)
+                                </span>
+                              ) : s.purchasedDate ? (
+                                ` (${formatShortIndoDate(s.purchasedDate)})`
+                              ) : null}
+                            </span>
+                          ))}{" "}
                           = <strong className="font-bold">{formatIDR(lineCost)}</strong>
                         </div>
                       )}

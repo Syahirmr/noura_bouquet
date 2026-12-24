@@ -65,23 +65,31 @@ export const inventoryCategories = pgTable("inventory_categories", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
-export const inventoryItems = pgTable("inventory_items", {
-  id: serial("id").primaryKey(),
-  name: text("name").notNull(),
-  category: text("category").notNull().default("lainnya"),
-  unit: text("unit", {
-    enum: ["pcs", "lembar", "tangkai", "meter", "batang", "roll", "pack"],
-  })
-    .notNull()
-    .default("pcs"),
-  stockQty: doublePrecision("stock_qty").notNull().default(0),
-  minStock: doublePrecision("min_stock").notNull().default(5),
-  unitPrice: integer("unit_price").notNull().default(0),
-  lastPurchaseTotal: integer("last_purchase_total").notNull().default(0),
-  notes: text("notes"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const inventoryItems = pgTable(
+  "inventory_items",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    category: text("category").notNull().default("lainnya"),
+    unit: text("unit", {
+      enum: ["pcs", "lembar", "tangkai", "meter", "batang", "roll", "pack"],
+    })
+      .notNull()
+      .default("pcs"),
+    stockQty: doublePrecision("stock_qty").notNull().default(0),
+    minStock: doublePrecision("min_stock").notNull().default(5),
+    unitPrice: integer("unit_price").notNull().default(0),
+    lastPurchaseTotal: integer("last_purchase_total").notNull().default(0),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("inventory_items_lower_name_idx").on(
+      sql`lower(btrim(${table.name}))`,
+    ),
+  ],
+);
 
 export const inventoryBatches = pgTable(
   "inventory_batches",

@@ -1,3 +1,4 @@
+import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -6,6 +7,7 @@ import { inventoryItems } from "@/db/schema";
 import { getTodayWibDate } from "@/lib/fifo";
 import {
   addInventoryBatch,
+  ensureInventoryBatchesBackfilled,
   getInventoryWithBatches,
   getSingleInventoryItemWithBatches,
   roundQty,
@@ -109,9 +111,52 @@ export async function POST(request: NextRequest) {
         ? Math.round(input.lastPurchaseTotal / stockQty)
         : 0;
   const purchasedDate = input.purchasedDate || getTodayWibDate();
+  const normalizedName = input.name.trim().toLowerCase();
 
   try {
     const db = getDb();
+
+    // Auto-merge restock into existing item (case-insensitive trimmed name)
+    const [existing] = await db
+      .select()
+      .from(inventoryItems)
+      .where(sql`lower(btrim(${inventoryItems.name})) = ${normalizedName}`)
+      .limit(1);
+
+    if (existing) {
+      await ensureInventoryBatchesBackfilled();
+
+      await db
+        .update(inventoryItems)
+        .set({
+          lastPurchaseTotal: input.lastPurchaseTotal,
+          updatedAt: new Date(),
+        })
+        .where(eq(inventoryItems.id, existing.id));
+
+      if (stockQty > 0) {
+        await addInventoryBatch({
+          inventoryItemId: existing.id,
+          purchasedDate,
+          qty: stockQty,
+          unitPrice: computedUnitPrice,
+          totalCost: input.lastPurchaseTotal,
+          source: "manual",
+        });
+      }
+
+      const enriched = await getSingleInventoryItemWithBatches(existing.id);
+
+      revalidatePath("/");
+      revalidatePath("/materials");
+      revalidatePath("/orders");
+
+      return NextResponse.json(
+        { item: enriched ?? existing, mergedIntoExisting: true },
+        { status: 200 },
+      );
+    }
+
     const [created] = await db
       .insert(inventoryItems)
       .values({
@@ -144,7 +189,10 @@ export async function POST(request: NextRequest) {
     revalidatePath("/materials");
     revalidatePath("/orders");
 
-    return NextResponse.json({ item: enriched ?? created }, { status: 201 });
+    return NextResponse.json(
+      { item: enriched ?? created, mergedIntoExisting: false },
+      { status: 201 },
+    );
   } catch (err) {
     console.error("POST /api/inventory failed:", err);
     return NextResponse.json(
