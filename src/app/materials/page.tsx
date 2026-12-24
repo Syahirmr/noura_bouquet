@@ -1,12 +1,46 @@
-import Link from "next/link";
-import { ArrowLeft, Package } from "lucide-react";
+import { desc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { LogoutButton } from "@/components/LogoutButton";
+import {
+  MaterialsClient,
+  type MaterialCatalogDTO,
+} from "@/components/MaterialsClient";
+import { getDb } from "@/db";
+import { receiptItems, receipts } from "@/db/schema";
 
-export default function MaterialsPage() {
+export const dynamic = "force-dynamic";
+
+export default async function MaterialsPage() {
+  const db = getDb();
+
+  const rows = await db
+    .select({
+      id: receiptItems.id,
+      name: receiptItems.name,
+      totalPrice: receiptItems.totalPrice,
+      qty: receiptItems.qty,
+      unitPrice: receiptItems.unitPrice,
+      storeName: receipts.storeName,
+      purchaseDate: receipts.purchaseDate,
+    })
+    .from(receiptItems)
+    .innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+    .where(eq(receiptItems.category, "material"))
+    .orderBy(desc(receipts.purchaseDate), desc(receiptItems.id));
+
+  const materials: MaterialCatalogDTO[] = rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    totalPrice: row.totalPrice,
+    qty: row.qty,
+    unitPrice: row.unitPrice,
+    storeName: row.storeName,
+    purchaseDate: row.purchaseDate,
+  }));
+
   return (
     <AppShell>
-      <header className="mb-5 flex items-center justify-between gap-3">
+      <header className="mb-3.5 flex items-center justify-between gap-3">
         <div>
           <h1 className="font-serif text-[28px] font-semibold leading-tight text-burgundy-dark">
             Katalog Bahan
@@ -18,28 +52,7 @@ export default function MaterialsPage() {
         <LogoutButton />
       </header>
 
-      <section className="rounded-[24px] border border-pale-pink bg-card-white p-6 text-center shadow-bento">
-        <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-piggy-pink/55 text-burgundy">
-          <Package className="h-7 w-7" strokeWidth={1.7} />
-        </span>
-        <span className="inline-block rounded-full bg-pale-pink/60 px-3 py-1 text-[11px] font-semibold text-burgundy">
-          Segera Hadir · Fase 2
-        </span>
-        <h2 className="mt-3 font-serif text-2xl font-semibold text-burgundy-dark">
-          Katalog Harga Satuan /pcs
-        </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted-plum">
-          Cari bahan dengan cepat, bandingkan harga per pcs dari tiap toko, dan
-          pantau riwayat pembelian untuk menghitung HPP buket lebih akurat.
-        </p>
-        <Link
-          href="/"
-          className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-burgundy to-burgundy-dark px-5 text-sm font-semibold text-card-white shadow-bento transition-transform active:scale-95"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
-          Kembali ke Beranda
-        </Link>
-      </section>
+      <MaterialsClient materials={materials} />
     </AppShell>
   );
 }

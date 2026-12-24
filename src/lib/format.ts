@@ -67,6 +67,20 @@ export function formatCurrentWibDate(date: Date = new Date()): string {
   }).format(date);
 }
 
+export function getTodayWibIsoDate(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: WIB_TIME_ZONE,
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
 export function getWibGreeting(date: Date = new Date()): string {
   const hourStr = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",

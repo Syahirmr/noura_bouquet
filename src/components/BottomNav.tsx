@@ -37,7 +37,7 @@ type SpeedDialAction = {
   badge?: string;
   icon: typeof Home;
   href?: string;
-  onAction?: "budget";
+  onAction?: "budget" | "expense" | "order";
 };
 
 // Ordered top-to-bottom so the most frequent daily actions sit nearest the + thumb
@@ -53,13 +53,13 @@ const SPEED_DIAL_ACTIONS: SpeedDialAction[] = [
     id: "expense",
     label: "Catat Belanja",
     icon: ReceiptText,
-    href: "/expenses",
+    onAction: "expense",
   },
   {
     id: "order",
     label: "Catat Order",
     icon: ClipboardList,
-    href: "/orders",
+    onAction: "order",
   },
   {
     id: "budget",
@@ -155,6 +155,26 @@ export function BottomNav() {
         } else {
           prepareNavigation("/");
           router.push("/?modal=budget");
+        }
+        return;
+      }
+
+      if (action.onAction === "expense") {
+        if (pathname === "/expenses") {
+          window.dispatchEvent(new CustomEvent("noura:open-expense"));
+        } else {
+          prepareNavigation("/expenses");
+          router.push("/expenses?new=1");
+        }
+        return;
+      }
+
+      if (action.onAction === "order") {
+        if (pathname === "/orders") {
+          window.dispatchEvent(new CustomEvent("noura:open-order"));
+        } else {
+          prepareNavigation("/orders");
+          router.push("/orders?new=1");
         }
         return;
       }
@@ -326,7 +346,7 @@ export function BottomNav() {
                   exit={{ opacity: 0, scale: 0.92, y: 10 }}
                   transition={{ type: "spring", stiffness: 420, damping: 28 }}
                   style={{ transformOrigin: "bottom right" }}
-                  className="pointer-events-none absolute bottom-[68px] right-0 z-[100] flex flex-col items-end"
+                  className="pointer-events-none absolute bottom-[86px] right-0 z-[100] flex flex-col items-end"
                 >
                   {/* Vertical smoked dark-burgundy frosted glass rail directly aligned above + */}
                   <div className="relative flex flex-col items-end gap-2.5">

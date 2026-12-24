@@ -1,45 +1,77 @@
-import Link from "next/link";
-import { ArrowLeft, ClipboardList } from "lucide-react";
+import { and, asc, desc, eq, isNotNull } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { LogoutButton } from "@/components/LogoutButton";
+import {
+  OrdersClient,
+  type HppMaterialOption,
+  type OrderDTO,
+} from "@/components/OrdersClient";
+import { getDb } from "@/db";
+import { orders, receiptItems, receipts } from "@/db/schema";
 
-export default function OrdersPage() {
+export const dynamic = "force-dynamic";
+
+export default async function OrdersPage() {
+  const db = getDb();
+
+  const [allOrders, pricedMaterials] = await Promise.all([
+    db
+      .select()
+      .from(orders)
+      .orderBy(desc(orders.orderDate), desc(orders.id)),
+    db
+      .select({
+        id: receiptItems.id,
+        name: receiptItems.name,
+        unitPrice: receiptItems.unitPrice,
+        storeName: receipts.storeName,
+      })
+      .from(receiptItems)
+      .innerJoin(receipts, eq(receiptItems.receiptId, receipts.id))
+      .where(
+        and(
+          eq(receiptItems.category, "material"),
+          isNotNull(receiptItems.unitPrice),
+        ),
+      )
+      .orderBy(asc(receiptItems.name), desc(receiptItems.id)),
+  ]);
+
+  const orderDTOs: OrderDTO[] = allOrders.map((o) => ({
+    id: o.id,
+    orderDate: o.orderDate,
+    customerName: o.customerName,
+    bouquetName: o.bouquetName,
+    sellingPrice: o.sellingPrice,
+    estimatedCogs: o.estimatedCogs,
+    status: o.status,
+    notes: o.notes,
+  }));
+
+  const materialOptions: HppMaterialOption[] = pricedMaterials
+    .filter((m): m is typeof m & { unitPrice: number } => m.unitPrice !== null)
+    .map((m) => ({
+      id: m.id,
+      name: m.name,
+      unitPrice: m.unitPrice,
+      storeName: m.storeName,
+    }));
+
   return (
     <AppShell>
-      <header className="mb-5 flex items-center justify-between gap-3">
+      <header className="mb-3.5 flex items-center justify-between gap-3">
         <div>
           <h1 className="font-serif text-[28px] font-semibold leading-tight text-burgundy-dark">
             Order &amp; Laba
           </h1>
           <p className="text-xs text-muted-plum">
-            Pencatatan pesanan buket &amp; laba bersih
+            Pesanan buket, HPP bahan, &amp; laba bersih
           </p>
         </div>
         <LogoutButton />
       </header>
 
-      <section className="rounded-[24px] border border-pale-pink bg-card-white p-6 text-center shadow-bento">
-        <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-piggy-pink/55 text-burgundy">
-          <ClipboardList className="h-7 w-7" strokeWidth={1.7} />
-        </span>
-        <span className="inline-block rounded-full bg-pale-pink/60 px-3 py-1 text-[11px] font-semibold text-burgundy">
-          Segera Hadir · Fase 2
-        </span>
-        <h2 className="mt-3 font-serif text-2xl font-semibold text-burgundy-dark">
-          Pelacakan Order &amp; Laba Bersih
-        </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted-plum">
-          Catat order pelanggan, harga jual, estimasi HPP, dan status pengerjaan
-          untuk melihat laba bersih Noura Bouquet secara otomatis.
-        </p>
-        <Link
-          href="/"
-          className="mt-5 inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-b from-burgundy to-burgundy-dark px-5 text-sm font-semibold text-card-white shadow-bento transition-transform active:scale-95"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={2} />
-          Kembali ke Beranda
-        </Link>
-      </section>
+      <OrdersClient orders={orderDTOs} materialOptions={materialOptions} />
     </AppShell>
   );
 }
