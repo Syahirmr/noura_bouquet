@@ -7,8 +7,10 @@ import { studioThemes } from "@/db/schema";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 import {
   BODY_AMBIANCES,
+  clampBackdropOpacity,
   clampHeroBlurPx,
   clampHeroOverlayOpacity,
+  clampWallpaperPos,
   DEFAULT_THEME,
   getActiveThemeMetadata,
   GRADIENT_DIRECTIONS,
@@ -68,6 +70,21 @@ const updateThemeSchema = z
         message: "Mode latar body tidak valid.",
       })
       .optional(),
+    wallpaperPosX: z
+      .number()
+      .finite("Posisi X foto tidak valid.")
+      .transform((v) => clampWallpaperPos(v))
+      .optional(),
+    wallpaperPosY: z
+      .number()
+      .finite("Posisi Y foto tidak valid.")
+      .transform((v) => clampWallpaperPos(v))
+      .optional(),
+    backdropOpacity: z
+      .number()
+      .finite("Opasitas latar bawah tidak valid.")
+      .transform((v) => clampBackdropOpacity(v))
+      .optional(),
   })
   .refine(
     (data) =>
@@ -77,7 +94,10 @@ const updateThemeSchema = z
       data.gradientDirection !== undefined ||
       data.heroOverlayOpacity !== undefined ||
       data.heroBlurPx !== undefined ||
-      data.bodyAmbiance !== undefined,
+      data.bodyAmbiance !== undefined ||
+      data.wallpaperPosX !== undefined ||
+      data.wallpaperPosY !== undefined ||
+      data.backdropOpacity !== undefined,
     { message: "Tidak ada perubahan tema yang dikirim." },
   );
 
@@ -91,6 +111,9 @@ const RETURN_METADATA_COLUMNS = {
   heroOverlayOpacity: studioThemes.heroOverlayOpacity,
   heroBlurPx: studioThemes.heroBlurPx,
   bodyAmbiance: studioThemes.bodyAmbiance,
+  wallpaperPosX: studioThemes.wallpaperPosX,
+  wallpaperPosY: studioThemes.wallpaperPosY,
+  backdropOpacity: studioThemes.backdropOpacity,
   wallpaperMime: studioThemes.wallpaperMime,
   wallpaperVersion: studioThemes.wallpaperVersion,
   updatedAt: studioThemes.updatedAt,
@@ -198,6 +221,9 @@ export async function PATCH(request: NextRequest) {
         patch.heroOverlayOpacity ?? current.heroOverlayOpacity,
       heroBlurPx: patch.heroBlurPx ?? current.heroBlurPx,
       bodyAmbiance: patch.bodyAmbiance ?? current.bodyAmbiance,
+      wallpaperPosX: patch.wallpaperPosX ?? current.wallpaperPosX,
+      wallpaperPosY: patch.wallpaperPosY ?? current.wallpaperPosY,
+      backdropOpacity: patch.backdropOpacity ?? current.backdropOpacity,
     };
 
     const [saved] = await db

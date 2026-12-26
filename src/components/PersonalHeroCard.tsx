@@ -5,6 +5,7 @@ import { ArrowRight, Pencil, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatIDR } from "@/lib/format";
+import { getContrastTextColor, mixHexColors } from "@/lib/theme-utils";
 import { BotanicalDivider, BotanicalHeroWatermark } from "./BotanicalMarks";
 import {
   BudgetManagerSheet,
@@ -105,6 +106,15 @@ export function PersonalHeroCard({
   const hasActiveWallpaper = Boolean(
     activeTheme.wallpaperUrl && !wallpaperFailed,
   );
+  const heroContrastColor = getContrastTextColor(
+    activeTheme.gradientDirection === "solid"
+      ? activeTheme.primaryColor
+      : mixHexColors(activeTheme.primaryColor, activeTheme.secondaryColor, 0.5),
+  );
+  const heroPhotoTextShadow =
+    hasActiveWallpaper && heroContrastColor === "#FFFFFF"
+      ? "[text-shadow:0_1px_10px_rgba(18,10,12,0.45)]"
+      : "";
 
   return (
     <>
@@ -130,7 +140,10 @@ export function PersonalHeroCard({
                 decoding="async"
                 onError={() => setWallpaperFailed(true)}
                 className="h-full w-full scale-105 object-cover"
-                style={{ filter: "blur(var(--theme-hero-blur))" }}
+                style={{
+                  objectPosition: "var(--theme-bg-pos-x) var(--theme-bg-pos-y)",
+                  filter: "blur(var(--theme-hero-blur))",
+                }}
               />
               <div
                 className="absolute inset-0"
@@ -139,7 +152,13 @@ export function PersonalHeroCard({
                   opacity: "var(--theme-hero-dim)",
                 }}
               />
-              <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/10 to-black/30" />
+              <div
+                className={
+                  heroContrastColor === "#FFFFFF"
+                    ? "absolute inset-0 bg-gradient-to-b from-black/22 via-black/14 to-black/38"
+                    : "absolute inset-0 bg-gradient-to-b from-white/35 via-white/25 to-white/45"
+                }
+              />
             </div>
           )}
 
@@ -152,29 +171,17 @@ export function PersonalHeroCard({
 
           {/* Top Asymmetric Row: Identity (Left) + Clear Portrait & Note Bubble (Right) */}
           <div className="relative z-10 flex items-end justify-between gap-3">
-            {/* Left: Greeting + Editorial Display Name + Subtitle */}
-            <div className="min-w-0 flex-1 pb-1.5">
-              <p className="text-xs font-medium text-[var(--theme-on-primary)]/80">
+            {/* Left: Greeting + Uncluttered Full-Width Display Name + Subtitle */}
+            <div className={`min-w-0 flex-1 pb-1.5 ${heroPhotoTextShadow}`}>
+              <p className="text-xs font-medium text-[var(--theme-on-primary)]/85">
                 {greeting}
               </p>
 
-              <m.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                transition={SPRING_TAP}
-                onClick={() => setProfileSheetOpen(true)}
-                aria-label="Edit nama dan foto profil"
-                className="group mt-0.5 flex max-w-full items-center gap-1.5 text-left"
-              >
-                <span className="truncate font-serif text-[34px] font-semibold leading-[1.04] tracking-tight text-[var(--theme-on-primary)]">
-                  {profile.displayName}
-                </span>
-                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/12 text-[var(--theme-on-primary)]/85 transition-colors group-hover:bg-white/22">
-                  <Pencil className="h-3 w-3" strokeWidth={2} />
-                </span>
-              </m.button>
+              <p className="mt-0.5 truncate font-serif text-[34px] font-semibold leading-[1.06] tracking-tight text-[var(--theme-on-primary)]">
+                {profile.displayName}
+              </p>
 
-              <p className="mt-1 truncate text-xs text-[var(--theme-on-primary)]/75">
+              <p className="mt-1 truncate text-xs text-[var(--theme-on-primary)]/80">
                 {profile.subtitle}
               </p>
             </div>
@@ -230,17 +237,16 @@ export function PersonalHeroCard({
                       <stop
                         offset="0%"
                         style={{
-                          stopColor: isBudgetLow
-                            ? "#FFD0D9"
-                            : "var(--color-blush-canvas)",
+                          stopColor: "var(--theme-on-primary)",
+                          stopOpacity: 0.96,
                         }}
                       />
                       <stop
                         offset="100%"
                         style={{
-                          stopColor: isBudgetLow
-                            ? "#FF8BA0"
-                            : "var(--color-rose-gold)",
+                          stopColor:
+                            "color-mix(in srgb, var(--theme-secondary) 42%, var(--theme-on-primary))",
+                          stopOpacity: 0.9,
                         }}
                       />
                     </linearGradient>
@@ -250,7 +256,11 @@ export function PersonalHeroCard({
                     cy={RING_SIZE / 2}
                     r={RING_RADIUS}
                     fill="none"
-                    stroke="rgba(255, 255, 255, 0.22)"
+                    stroke={
+                      heroContrastColor === "#FFFFFF"
+                        ? "rgba(255, 255, 255, 0.24)"
+                        : "rgba(31, 21, 24, 0.18)"
+                    }
                     strokeWidth={RING_STROKE}
                   />
                   <m.circle
@@ -273,16 +283,24 @@ export function PersonalHeroCard({
                   whileTap={{ scale: 0.94 }}
                   transition={SPRING_TAP}
                   onClick={() => setProfileSheetOpen(true)}
-                  aria-label="Ubah foto profil"
-                  className="absolute h-[82px] w-[82px] overflow-hidden rounded-full border-2 border-white/70 bg-burgundy-dark shadow-lg"
+                  aria-label="Edit profil dan foto"
+                  className="group absolute flex h-[82px] w-[82px] items-center justify-center rounded-full"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={avatarSrc}
-                    alt={`Foto profil ${profile.displayName}`}
-                    onError={() => setAvatarFallback(true)}
-                    className="h-full w-full object-cover"
-                  />
+                  <span className="h-full w-full overflow-hidden rounded-full border-2 border-white/75 bg-burgundy-dark shadow-lg">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={avatarSrc}
+                      alt={`Foto profil ${profile.displayName}`}
+                      onError={() => setAvatarFallback(true)}
+                      className="h-full w-full object-cover"
+                    />
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="absolute -bottom-0.5 -right-0.5 z-20 flex h-6 w-6 items-center justify-center rounded-full border border-pale-pink bg-card-white text-burgundy shadow-md transition-transform group-hover:scale-105"
+                  >
+                    <Pencil className="h-3 w-3" strokeWidth={2.2} />
+                  </span>
                 </m.button>
               </div>
             </div>
@@ -290,8 +308,8 @@ export function PersonalHeroCard({
 
           {/* Primary Metric Row: Total Omzet (SpringNumber) + Contextual Lihat Order Link Pill */}
           <div className="relative z-10 mt-3.5 flex items-end justify-between gap-3 border-t border-white/18 pt-3">
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium text-[var(--theme-on-primary)]/78">
+            <div className={`min-w-0 ${heroPhotoTextShadow}`}>
+              <p className="text-[11px] font-medium text-[var(--theme-on-primary)]/82">
                 Total Omzet
               </p>
               <p className="mt-1 text-[31px] font-bold leading-none tracking-tight text-[var(--theme-on-primary)] tabular-nums">
@@ -350,9 +368,11 @@ export function PersonalHeroCard({
 
           {/* Editorial Italic Quote Footer */}
           {profile.quoteText && (
-            <div className="relative z-10 mt-2.5 flex flex-col items-center gap-1 pt-0.5">
-              <BotanicalDivider className="h-2.5 w-14 text-[var(--theme-on-primary)]/60" />
-              <p className="max-w-full truncate text-center font-serif text-[14.5px] italic tracking-wide text-[var(--theme-on-primary)]/85">
+            <div
+              className={`relative z-10 mt-2.5 flex flex-col items-center gap-1 pt-0.5 ${heroPhotoTextShadow}`}
+            >
+              <BotanicalDivider className="h-2.5 w-14 text-[var(--theme-on-primary)]/65" />
+              <p className="max-w-full truncate text-center font-serif text-[14.5px] italic tracking-wide text-[var(--theme-on-primary)]/90">
                 &ldquo;{profile.quoteText}&rdquo;
               </p>
             </div>

@@ -5,12 +5,16 @@
   --theme-secondary: #9E334B;
   --theme-primary-rgb: 107, 29, 46;
   --theme-secondary-rgb: 158, 51, 75;
+  --theme-ink: #6B1D2E;
   --theme-on-primary: #FFFFFF;
   --theme-gradient: linear-gradient(135deg, #6B1D2E 0%, #9E334B 100%);
   --theme-soft-bg: rgba(107, 29, 46, 0.08);
   --theme-border: rgba(107, 29, 46, 0.18);
   --theme-hero-dim: 0.42;
   --theme-hero-blur: 0px;
+  --theme-bg-pos-x: 50%;
+  --theme-bg-pos-y: 50%;
+  --theme-backdrop-veil: 0.74;
 }
 
 @theme inline {
@@ -19,9 +23,9 @@
   --color-pale-pink: color-mix(in srgb, var(--theme-secondary) 20%, #FFFFFF);
   --color-piggy-pink: color-mix(in srgb, var(--theme-secondary) 32%, #FFFFFF);
   --color-rose-gold: color-mix(in srgb, var(--theme-secondary) 66%, #FFFFFF);
-  --color-burgundy: var(--theme-primary);
-  --color-burgundy-dark: color-mix(in srgb, var(--theme-primary) 72%, #1A0E11);
-  --color-muted-plum: color-mix(in srgb, var(--theme-primary) 34%, #5A5255);
+  --color-burgundy: var(--theme-ink);
+  --color-burgundy-dark: color-mix(in srgb, var(--theme-ink) 74%, #1A0E11);
+  --color-muted-plum: color-mix(in srgb, var(--theme-ink) 36%, #5A5255);
   --color-profit-text: #1F6E4A;
   --color-profit-bg: #EAF6F0;
   --color-danger-text: #9E1C2E;
@@ -68,11 +72,11 @@ body {
 /* Sculpted Porcelain / Ceramic Card (high-contrast solid light surface, zero backdrop-filter for 60fps scroll) */
 .surface-ceramic,
 .surface-card {
-  background-color: rgba(255, 255, 255, 0.96);
+  background-color: rgba(255, 255, 255, 0.94);
   background-image: linear-gradient(
     180deg,
-    #FFFFFF 0%,
-    color-mix(in srgb, var(--theme-primary) 2.5%, #FFFFFF) 100%
+    rgba(255, 255, 255, 0.97) 0%,
+    color-mix(in srgb, var(--theme-primary) 2.5%, rgba(255, 255, 255, 0.94)) 100%
   );
   border: 1px solid var(--theme-border);
   box-shadow:

@@ -535,3 +535,159 @@ export async function prepareReceiptForScan(
     }
   }
 }
+
+const MAX_WALLPAPER_SOURCE_BYTES = 20 * 1024 * 1024;
+const WALLPAPER_TARGET_MAX_BYTES = 480 * 1024; // 480 KB safe margin under 600 KB server cap
+const WALLPAPER_MAX_HEIGHT = 1920;
+
+export type CompressedWallpaperResult = {
+  blob: Blob;
+  mimeType: "image/webp" | "image/jpeg";
+  previewUrl: string;
+  sizeKb: number;
+  width: number;
+  height: number;
+};
+
+function canvasToVerifiedBlob(
+  canvas: HTMLCanvasElement,
+  mimeType: "image/webp" | "image/jpeg",
+  quality: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob(
+      (blob) => {
+        if (!blob || blob.size === 0 || blob.type !== mimeType) {
+          resolve(null);
+          return;
+        }
+        resolve(blob);
+      },
+      mimeType,
+      quality,
+    );
+  });
+}
+
+async function encodeWallpaperCanvas(
+  canvas: HTMLCanvasElement,
+  webpQuality: number,
+  jpegQuality: number,
+): Promise<{ blob: Blob; mimeType: "image/webp" | "image/jpeg" }> {
+  // Primary: WebP. Strictly verify blob.type === "image/webp" for mobile WebView safety.
+  const webpBlob = await canvasToVerifiedBlob(canvas, "image/webp", webpQuality);
+  if (webpBlob) {
+    return { blob: webpBlob, mimeType: "image/webp" };
+  }
+
+  // Fallback: JPEG when WebP is unsupported or WebView silently returns PNG.
+  const jpegBlob = await canvasToVerifiedBlob(canvas, "image/jpeg", jpegQuality);
+  if (jpegBlob) {
+    return { blob: jpegBlob, mimeType: "image/jpeg" };
+  }
+
+  throw new Error("Browser tidak mendukung kompresi foto ke WebP atau JPEG.");
+}
+
+export async function compressWallpaperImage(
+  file: File,
+): Promise<CompressedWallpaperResult> {
+  const lowerName = file.name.toLowerCase();
+  if (
+    !file.type.startsWith("image/") ||
+    file.type === "image/svg+xml" ||
+    lowerName.endsWith(".svg")
+  ) {
+    throw new Error("Format tidak didukung. Pilih foto JPG, PNG, atau WebP.");
+  }
+
+  if (file.size > MAX_WALLPAPER_SOURCE_BYTES) {
+    throw new Error("Ukuran foto sumber maksimal 20 MB.");
+  }
+
+  const sourceUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(sourceUrl);
+    if (img.naturalWidth === 0 || img.naturalHeight === 0) {
+      throw new Error("Dimensi foto tidak valid.");
+    }
+
+    const attempts: ReadonlyArray<{
+      maxWidth: number;
+      webpQuality: number;
+      jpegQuality: number;
+    }> = [
+      { maxWidth: 1080, webpQuality: 0.78, jpegQuality: 0.8 },
+      { maxWidth: 1080, webpQuality: 0.65, jpegQuality: 0.68 },
+      { maxWidth: 1080, webpQuality: 0.55, jpegQuality: 0.58 },
+      { maxWidth: 840, webpQuality: 0.65, jpegQuality: 0.68 },
+      { maxWidth: 840, webpQuality: 0.55, jpegQuality: 0.56 },
+    ];
+
+    let best: {
+      blob: Blob;
+      mimeType: "image/webp" | "image/jpeg";
+      width: number;
+      height: number;
+    } | null = null;
+
+    for (const step of attempts) {
+      const widthScale = Math.min(1, step.maxWidth / img.naturalWidth);
+      const heightScale = Math.min(1, WALLPAPER_MAX_HEIGHT / img.naturalHeight);
+      const scale = Math.min(widthScale, heightScale);
+      const targetW = Math.max(1, Math.round(img.naturalWidth * scale));
+      const targetH = Math.max(1, Math.round(img.naturalHeight * scale));
+
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        throw new Error("Browser tidak mendukung kompresi gambar.");
+      }
+
+      // Warm cream fill so transparent PNGs never render black on JPEG fallback.
+      ctx.fillStyle = "#FCF8F9";
+      ctx.fillRect(0, 0, targetW, targetH);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const encoded = await encodeWallpaperCanvas(
+        canvas,
+        step.webpQuality,
+        step.jpegQuality,
+      );
+
+      best = {
+        blob: encoded.blob,
+        mimeType: encoded.mimeType,
+        width: targetW,
+        height: targetH,
+      };
+
+      if (encoded.blob.size <= WALLPAPER_TARGET_MAX_BYTES) {
+        break;
+      }
+    }
+
+    if (!best || best.blob.size > WALLPAPER_TARGET_MAX_BYTES) {
+      throw new Error(
+        "Foto masih di atas 480 KB setelah dikompresi. Coba pilih foto yang lebih ringan.",
+      );
+    }
+
+    const previewUrl = URL.createObjectURL(best.blob);
+    return {
+      blob: best.blob,
+      mimeType: best.mimeType,
+      previewUrl,
+      sizeKb: Math.max(1, Math.round(best.blob.size / 1024)),
+      width: best.width,
+      height: best.height,
+    };
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
+}

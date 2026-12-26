@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   createContext,
@@ -18,12 +19,17 @@ import {
   type ThemeMetadata,
 } from "@/lib/theme-utils";
 
+const ThemeStudioSheet = dynamic(
+  () => import("./ThemeStudioSheet").then((mod) => mod.ThemeStudioSheet),
+  { ssr: false },
+);
+
 type ThemeContextValue = {
   /** Last persisted theme metadata */
   theme: ThemeMetadata;
   /** Currently displayed theme (live draft ?? persisted theme) */
   activeTheme: ThemeMetadata;
-  /** True while a Phase 6.3 live preview draft is active */
+  /** True while a live preview draft is active */
   isPreviewing: boolean;
   /** Update the persisted theme immediately without full page reload */
   applyTheme: (next: ThemeConfig | ThemeMetadata) => void;
@@ -31,6 +37,10 @@ type ThemeContextValue = {
   previewTheme: (draft: Partial<ThemeMetadata> | null) => void;
   /** Re-fetch authoritative metadata from /api/theme */
   refreshTheme: () => Promise<void>;
+  /** Global Theme Studio modal state */
+  isThemeStudioOpen: boolean;
+  openThemeStudio: () => void;
+  closeThemeStudio: () => void;
 };
 
 const FALLBACK_METADATA: ThemeMetadata = {
@@ -49,6 +59,9 @@ const ThemeContext = createContext<ThemeContextValue>({
   applyTheme: () => {},
   previewTheme: () => {},
   refreshTheme: async () => {},
+  isThemeStudioOpen: false,
+  openThemeStudio: () => {},
+  closeThemeStudio: () => {},
 });
 
 function isPublicAuthRoute(pathname: string): boolean {
@@ -79,7 +92,23 @@ export function ThemeProvider({
   const pathname = usePathname();
   const [theme, setTheme] = useState<ThemeMetadata>(initialTheme);
   const [draft, setDraft] = useState<Partial<ThemeMetadata> | null>(null);
+  const [isThemeStudioOpen, setIsThemeStudioOpen] = useState(false);
   const authSyncedRef = useRef<boolean>(initialAuthenticated);
+
+  const openThemeStudio = useCallback(() => {
+    setIsThemeStudioOpen(true);
+  }, []);
+
+  const closeThemeStudio = useCallback(() => {
+    setIsThemeStudioOpen(false);
+  }, []);
+
+  // Ensure modal never remains open if user navigates to /pin or /offline
+  useEffect(() => {
+    if (isPublicAuthRoute(pathname)) {
+      setIsThemeStudioOpen(false);
+    }
+  }, [pathname]);
 
   // Sync if server re-renders root layout with fresher metadata
   useEffect(() => {
@@ -102,12 +131,17 @@ export function ThemeProvider({
     }
   }, []);
 
-  // After logging in from /pin via client router, hydrate wallpaperUrl once
-  // so the user doesn't need a manual full reload to see their wallpaper.
+  // After logging in from /pin (including after a client-side logout -> /pin -> login),
+  // hydrate wallpaperUrl once via /api/theme so no manual full reload is required.
   useEffect(() => {
-    if (authSyncedRef.current || isPublicAuthRoute(pathname)) return;
-    authSyncedRef.current = true;
-    void refreshTheme();
+    if (isPublicAuthRoute(pathname)) {
+      authSyncedRef.current = false;
+      return;
+    }
+    if (!authSyncedRef.current) {
+      authSyncedRef.current = true;
+      void refreshTheme();
+    }
   }, [pathname, refreshTheme]);
 
   const applyTheme = useCallback((next: ThemeConfig | ThemeMetadata) => {
@@ -151,11 +185,18 @@ export function ThemeProvider({
       rootStyle.setProperty(key, value);
     }
 
-    const themeColorMeta = document.querySelector<HTMLMetaElement>(
+    const themeColorMetas = document.head.querySelectorAll<HTMLMetaElement>(
       'meta[name="theme-color"]',
     );
-    if (themeColorMeta) {
-      themeColorMeta.content = activeTheme.primaryColor;
+    if (themeColorMetas.length > 0) {
+      themeColorMetas.forEach((meta) => {
+        meta.content = activeTheme.primaryColor;
+      });
+    } else {
+      const meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.content = activeTheme.primaryColor;
+      document.head.appendChild(meta);
     }
   }, [activeTheme]);
 
@@ -167,11 +208,24 @@ export function ThemeProvider({
       applyTheme,
       previewTheme,
       refreshTheme,
+      isThemeStudioOpen,
+      openThemeStudio,
+      closeThemeStudio,
     }),
-    [theme, activeTheme, draft, applyTheme, previewTheme, refreshTheme],
+    [
+      theme,
+      activeTheme,
+      draft,
+      applyTheme,
+      previewTheme,
+      refreshTheme,
+      isThemeStudioOpen,
+      openThemeStudio,
+      closeThemeStudio,
+    ],
   );
 
-  // Privacy guard: never render wallpaper on /pin or /offline even during client nav
+  // Privacy guard: never render wallpaper or Theme Studio on /pin or /offline
   const allowWallpaper = !isPublicAuthRoute(pathname);
   const backdropWallpaperUrl = allowWallpaper ? activeTheme.wallpaperUrl : null;
 
@@ -182,6 +236,12 @@ export function ThemeProvider({
         wallpaperUrl={backdropWallpaperUrl}
       />
       {children}
+      {allowWallpaper && isThemeStudioOpen && (
+        <ThemeStudioSheet
+          open={isThemeStudioOpen}
+          onClose={closeThemeStudio}
+        />
+      )}
     </ThemeContext.Provider>
   );
 }
@@ -229,17 +289,27 @@ function GlobalBackdrop({ bodyAmbiance, wallpaperUrl }: GlobalBackdropProps) {
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover will-change-transform"
           style={{
-            filter: "blur(24px)",
-            transform: "scale(1.08)",
+            objectPosition: "var(--theme-bg-pos-x) var(--theme-bg-pos-y)",
+            filter: "blur(8px)",
+            transform: "scale(1.04)",
           }}
         />
-        {/* ~90% soft theme-tinted light veil for crisp operational card legibility */}
+        {/* Adjustable light theme-tinted veil so the photo stays recognizable yet calm */}
         <div
           className="absolute inset-0"
           style={{
-            backgroundColor: "rgba(252, 248, 249, 0.88)",
+            backgroundColor: "var(--color-blush-canvas)",
             backgroundImage:
-              "radial-gradient(circle at 88% 8%, rgba(var(--theme-secondary-rgb), 0.14) 0%, transparent 52%), radial-gradient(circle at 10% 78%, rgba(var(--theme-primary-rgb), 0.09) 0%, transparent 54%)",
+              "radial-gradient(circle at 88% 8%, rgba(var(--theme-secondary-rgb), 0.16) 0%, transparent 52%), radial-gradient(circle at 10% 78%, rgba(var(--theme-primary-rgb), 0.10) 0%, transparent 54%)",
+            opacity: "var(--theme-backdrop-veil)",
+          }}
+        />
+        {/* Soft top readability frost protecting loose app header text at low veil opacity */}
+        <div
+          className="absolute inset-x-0 top-0 h-32"
+          style={{
+            backgroundImage:
+              "linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(255, 255, 255, 0.36) 55%, transparent 100%)",
           }}
         />
       </div>

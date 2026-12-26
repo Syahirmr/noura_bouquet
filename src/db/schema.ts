@@ -266,6 +266,9 @@ export const studioThemes = pgTable("studio_themes", {
   })
     .notNull()
     .default("veiled-photo"),
+  wallpaperPosX: integer("wallpaper_pos_x").notNull().default(50),
+  wallpaperPosY: integer("wallpaper_pos_y").notNull().default(50),
+  backdropOpacity: integer("backdrop_opacity").notNull().default(74),
   wallpaperData: text("wallpaper_data"),
   wallpaperMime: text("wallpaper_mime", {
     enum: ["image/webp", "image/jpeg"],

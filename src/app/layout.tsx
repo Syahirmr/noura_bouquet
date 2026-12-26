@@ -34,7 +34,7 @@ export const metadata: Metadata = {
     "Dasbor operasional, pencatatan belanja bahan, dan laba bersih order Noura Bouquet.",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "Noura",
   },
   icons: {
@@ -43,12 +43,15 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  themeColor: "#6B1D2E",
-  width: "device-width",
-  initialScale: 1,
-  viewportFit: "cover",
-};
+export async function generateViewport(): Promise<Viewport> {
+  const theme = await getActiveThemeMetadata();
+  return {
+    themeColor: theme.primaryColor,
+    width: "device-width",
+    initialScale: 1,
+    viewportFit: "cover",
+  };
+}
 
 export default async function RootLayout({
   children,
@@ -82,21 +85,21 @@ export default async function RootLayout({
       className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} h-full`}
     >
       <body className="relative z-0 min-h-full font-sans text-burgundy-dark antialiased">
-        <ThemeProvider
-          initialTheme={clientTheme}
-          initialAuthenticated={isAuthenticated}
-        >
-          <div
-            aria-hidden="true"
-            className="paper-grain pointer-events-none fixed inset-0 z-0"
-          />
-          <div className="relative z-10">
-            <MotionProvider>
+        <MotionProvider>
+          <ThemeProvider
+            initialTheme={clientTheme}
+            initialAuthenticated={isAuthenticated}
+          >
+            <div
+              aria-hidden="true"
+              className="paper-grain pointer-events-none fixed inset-0 z-0"
+            />
+            <div className="relative z-10">
               {children}
               <BottomNav />
-            </MotionProvider>
-          </div>
-        </ThemeProvider>
+            </div>
+          </ThemeProvider>
+        </MotionProvider>
         <PwaRegister />
       </body>
     </html>

@@ -4,10 +4,12 @@ import { m } from "framer-motion";
 import {
   Camera,
   Check,
+  ChevronRight,
   Download,
   ExternalLink,
   FileSpreadsheet,
   Loader2,
+  Palette,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -18,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatIDR } from "@/lib/format";
 import { compressAvatarImage } from "@/lib/image-compress";
 import { CenterModal } from "./CenterModal";
+import { useTheme } from "./ThemeProvider";
 
 export type HeroProfile = {
   displayName: string;
@@ -174,6 +177,7 @@ export function EditProfileSheet({
   onSaved,
 }: EditProfileSheetProps) {
   const router = useRouter();
+  const { openThemeStudio } = useTheme();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [subtitle, setSubtitle] = useState(profile.subtitle);
@@ -493,7 +497,7 @@ export function EditProfileSheet({
           whileTap={{ scale: 0.97 }}
           transition={SPRING_TAP}
           disabled={saving || compressing}
-          className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold text-card-white disabled:opacity-60"
+          className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold disabled:opacity-60"
         >
           {saving ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -503,6 +507,44 @@ export function EditProfileSheet({
           Simpan Profil
         </m.button>
       </form>
+
+      {/* Shortcut to Studio Tema & Background (hands off cleanly without stacking modals) */}
+      <div className="mt-5 border-t border-pale-pink/90 pt-4">
+        <m.button
+          type="button"
+          whileTap={{ scale: 0.98 }}
+          transition={SPRING_TAP}
+          onClick={() => {
+            onClose();
+            openThemeStudio();
+          }}
+          className="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-2xl border border-pale-pink/90 bg-blush-canvas/80 px-3.5 py-2.5 text-left transition-colors active:bg-pale-pink/40"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--theme-on-primary)] shadow-xs"
+              style={{
+                backgroundColor: "var(--theme-primary)",
+                backgroundImage: "var(--theme-gradient)",
+              }}
+            >
+              <Palette className="h-4 w-4" strokeWidth={2} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-burgundy-dark">
+                Atur Tema &amp; Background
+              </p>
+              <p className="truncate text-[11px] text-muted-plum">
+                Preset warna, gradasi, dan foto latar studio
+              </p>
+            </div>
+          </div>
+          <ChevronRight
+            className="h-4 w-4 shrink-0 text-muted-plum"
+            strokeWidth={2}
+          />
+        </m.button>
+      </div>
 
       {/* Backup & Google Sheets Controls */}
       <div className="mt-5 space-y-2.5 border-t border-pale-pink/90 pt-4">

@@ -5,6 +5,7 @@ import { DashboardBento } from "@/components/DashboardBento";
 import { DashboardStage } from "@/components/DashboardStage";
 import { LogoutButton } from "@/components/LogoutButton";
 import { PersonalHeroCard } from "@/components/PersonalHeroCard";
+import { ThemeStudioTrigger } from "@/components/ThemeStudioTrigger";
 import { getDb } from "@/db";
 import { budgets, inventoryItems, orders, receipts } from "@/db/schema";
 import { formatShortWibDate, getWibGreeting } from "@/lib/format";
@@ -130,7 +131,10 @@ export default async function DashboardPage() {
                 </p>
               </div>
             </div>
-            <LogoutButton />
+            <div className="flex shrink-0 items-center gap-2">
+              <ThemeStudioTrigger />
+              <LogoutButton />
+            </div>
           </header>
         }
         hero={

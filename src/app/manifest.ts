@@ -1,6 +1,12 @@
 import type { MetadataRoute } from "next";
+import { getActiveThemeMetadata, mixHexColors } from "@/lib/theme";
 
-export default function manifest(): MetadataRoute.Manifest {
+export const dynamic = "force-dynamic";
+
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  const theme = await getActiveThemeMetadata();
+  const backgroundColor = mixHexColors("#FFFFFF", theme.primaryColor, 0.04);
+
   return {
     name: "Noura Bouquet",
     short_name: "Noura",
@@ -8,8 +14,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#FCF8F9",
-    theme_color: "#3E0911",
+    background_color: backgroundColor,
+    theme_color: theme.primaryColor,
     icons: [
       {
         src: "/icons/icon-192.png",

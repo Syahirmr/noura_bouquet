@@ -17,6 +17,9 @@ export type ThemeConfig = {
   heroOverlayOpacity: number;
   heroBlurPx: number;
   bodyAmbiance: BodyAmbiance;
+  wallpaperPosX: number;
+  wallpaperPosY: number;
+  backdropOpacity: number;
 };
 
 export type ThemeMetadata = ThemeConfig & {
@@ -43,6 +46,9 @@ export const DEFAULT_THEME: ThemeConfig = {
   heroOverlayOpacity: 42,
   heroBlurPx: 0,
   bodyAmbiance: "veiled-photo",
+  wallpaperPosX: 50,
+  wallpaperPosY: 50,
+  backdropOpacity: 74,
 };
 
 export const THEME_PRESETS: ThemePreset[] = [
@@ -127,6 +133,16 @@ export function clampHeroBlurPx(value: number): number {
   return Math.min(12, Math.max(0, Math.round(value)));
 }
 
+export function clampWallpaperPos(value: number): number {
+  if (!Number.isFinite(value)) return 50;
+  return Math.min(100, Math.max(0, Math.round(value)));
+}
+
+export function clampBackdropOpacity(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_THEME.backdropOpacity;
+  return Math.min(92, Math.max(50, Math.round(value)));
+}
+
 export function findThemePreset(key: string): ThemePreset | undefined {
   return THEME_PRESETS.find((preset) => preset.key === key);
 }
@@ -167,6 +183,18 @@ export function sanitizeThemeConfig(input: Partial<ThemeConfig>): ThemeConfig {
         ? clampHeroBlurPx(input.heroBlurPx)
         : DEFAULT_THEME.heroBlurPx,
     bodyAmbiance,
+    wallpaperPosX:
+      input.wallpaperPosX !== undefined
+        ? clampWallpaperPos(input.wallpaperPosX)
+        : DEFAULT_THEME.wallpaperPosX,
+    wallpaperPosY:
+      input.wallpaperPosY !== undefined
+        ? clampWallpaperPos(input.wallpaperPosY)
+        : DEFAULT_THEME.wallpaperPosY,
+    backdropOpacity:
+      input.backdropOpacity !== undefined
+        ? clampBackdropOpacity(input.backdropOpacity)
+        : DEFAULT_THEME.backdropOpacity,
   };
 }
 
@@ -231,10 +259,31 @@ export function getContrastTextColor(hex: string): "#FFFFFF" | "#1F1518" {
   return whiteContrast >= darkContrast ? "#FFFFFF" : "#1F1518";
 }
 
+/**
+ * Computes a WCAG-readable accent ink color for white cards.
+ * Preserves all 7 curated presets identically (luminance <= 0.28) while
+ * automatically darkening very bright custom colors so text on white cards stays sharp.
+ */
+export function getReadableWhiteCardInk(hex: string): string {
+  const safe = normalizeHex(hex, DEFAULT_THEME.primaryColor);
+  if (getRelativeLuminance(safe) <= 0.28) {
+    return safe;
+  }
+
+  for (let weight = 0.2; weight <= 0.85; weight += 0.1) {
+    const candidate = mixHexColors(safe, "#1F1518", weight);
+    if (getContrastRatio(getRelativeLuminance(candidate), 1.0) >= 4.6) {
+      return candidate;
+    }
+  }
+  return mixHexColors(safe, "#1F1518", 0.78);
+}
+
 export function buildThemeCssVars(config: ThemeConfig): Record<string, string> {
   const safe = sanitizeThemeConfig(config);
   const primaryRgb = hexToRgbTriplet(safe.primaryColor);
   const secondaryRgb = hexToRgbTriplet(safe.secondaryColor);
+  const readableInk = getReadableWhiteCardInk(safe.primaryColor);
 
   const contrastBasis =
     safe.gradientDirection === "solid"
@@ -252,12 +301,16 @@ export function buildThemeCssVars(config: ThemeConfig): Record<string, string> {
     "--theme-secondary": safe.secondaryColor,
     "--theme-primary-rgb": primaryRgb,
     "--theme-secondary-rgb": secondaryRgb,
+    "--theme-ink": readableInk,
     "--theme-on-primary": onPrimary,
     "--theme-gradient": gradient,
     "--theme-soft-bg": `rgba(${primaryRgb}, 0.08)`,
     "--theme-border": `rgba(${primaryRgb}, 0.18)`,
     "--theme-hero-dim": (safe.heroOverlayOpacity / 100).toFixed(2),
     "--theme-hero-blur": `${safe.heroBlurPx}px`,
+    "--theme-bg-pos-x": `${safe.wallpaperPosX}%`,
+    "--theme-bg-pos-y": `${safe.wallpaperPosY}%`,
+    "--theme-backdrop-veil": (safe.backdropOpacity / 100).toFixed(2),
   };
 }
 
@@ -269,6 +322,9 @@ export type ThemeMetadataRow = {
   heroOverlayOpacity: number;
   heroBlurPx: number;
   bodyAmbiance: string;
+  wallpaperPosX?: number;
+  wallpaperPosY?: number;
+  backdropOpacity?: number;
   wallpaperMime: WallpaperMime | null;
   wallpaperVersion: number;
   updatedAt: Date | null;
@@ -294,6 +350,9 @@ export function toThemeMetadata(row: ThemeMetadataRow | null): ThemeMetadata {
     heroOverlayOpacity: row.heroOverlayOpacity,
     heroBlurPx: row.heroBlurPx,
     bodyAmbiance: row.bodyAmbiance as BodyAmbiance,
+    wallpaperPosX: row.wallpaperPosX,
+    wallpaperPosY: row.wallpaperPosY,
+    backdropOpacity: row.backdropOpacity,
   });
 
   const safeMime: WallpaperMime | null =
