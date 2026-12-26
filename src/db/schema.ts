@@ -249,6 +249,31 @@ export const profileSettings = pgTable("profile_settings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const studioThemes = pgTable("studio_themes", {
+  id: integer("id").primaryKey().default(1),
+  presetKey: text("preset_key").notNull().default("noura-rose"),
+  primaryColor: text("primary_color").notNull().default("#6B1D2E"),
+  secondaryColor: text("secondary_color").notNull().default("#9E334B"),
+  gradientDirection: text("gradient_direction", {
+    enum: ["135deg", "180deg", "90deg", "solid"],
+  })
+    .notNull()
+    .default("135deg"),
+  heroOverlayOpacity: integer("hero_overlay_opacity").notNull().default(42),
+  heroBlurPx: integer("hero_blur_px").notNull().default(0),
+  bodyAmbiance: text("body_ambiance", {
+    enum: ["veiled-photo", "soft-tint", "clean"],
+  })
+    .notNull()
+    .default("veiled-photo"),
+  wallpaperData: text("wallpaper_data"),
+  wallpaperMime: text("wallpaper_mime", {
+    enum: ["image/webp", "image/jpeg"],
+  }),
+  wallpaperVersion: integer("wallpaper_version").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export type Budget = typeof budgets.$inferSelect;
 export type NewBudget = typeof budgets.$inferInsert;
 
@@ -284,3 +309,6 @@ export type NewOrderMaterialUsage = typeof orderMaterialUsages.$inferInsert;
 
 export type ProfileSetting = typeof profileSettings.$inferSelect;
 export type NewProfileSetting = typeof profileSettings.$inferInsert;
+
+export type StudioTheme = typeof studioThemes.$inferSelect;
+export type NewStudioTheme = typeof studioThemes.$inferInsert;

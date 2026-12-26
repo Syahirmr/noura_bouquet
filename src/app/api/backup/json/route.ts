@@ -14,6 +14,7 @@ import {
   profileSettings,
   receiptItems,
   receipts,
+  studioThemes,
 } from "@/db/schema";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 import { getTodayWibDate } from "@/lib/fifo";
@@ -45,6 +46,7 @@ export async function GET(request: NextRequest) {
       ordersRows,
       orderMaterialUsagesRows,
       profileSettingsRows,
+      studioThemesRows,
     ] = await Promise.all([
       db.select().from(budgets).orderBy(asc(budgets.id)),
       db.select().from(receipts).orderBy(asc(receipts.id)),
@@ -64,12 +66,31 @@ export async function GET(request: NextRequest) {
         .from(orderMaterialUsages)
         .orderBy(asc(orderMaterialUsages.id)),
       db.select().from(profileSettings).orderBy(asc(profileSettings.id)),
+      db
+        .select({
+          id: studioThemes.id,
+          presetKey: studioThemes.presetKey,
+          primaryColor: studioThemes.primaryColor,
+          secondaryColor: studioThemes.secondaryColor,
+          gradientDirection: studioThemes.gradientDirection,
+          heroOverlayOpacity: studioThemes.heroOverlayOpacity,
+          heroBlurPx: studioThemes.heroBlurPx,
+          bodyAmbiance: studioThemes.bodyAmbiance,
+          wallpaperMime: studioThemes.wallpaperMime,
+          wallpaperVersion: studioThemes.wallpaperVersion,
+          updatedAt: studioThemes.updatedAt,
+        })
+        .from(studioThemes)
+        .orderBy(asc(studioThemes.id))
+        .catch(() => []),
     ]);
 
     const payload = {
       app: "Noura Bouquet Studio",
       exportedAtWib: formatSyncedAtWib(now),
       exportedAtIso: now.toISOString(),
+      notes:
+        "studioThemes hanya berisi metadata tema; data biner wallpaperData sengaja tidak disertakan agar file backup tetap ringkas dan mudah dibaca.",
       tables: {
         budgets: budgetsRows,
         receipts: receiptsRows,
@@ -83,6 +104,7 @@ export async function GET(request: NextRequest) {
         orders: ordersRows,
         orderMaterialUsages: orderMaterialUsagesRows,
         profileSettings: profileSettingsRows,
+        studioThemes: studioThemesRows,
       },
     };
 
