@@ -75,7 +75,7 @@ export function BottomSheet({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-[999] flex items-end justify-center bg-[#22060B]/60 px-2.5 pb-2.5 backdrop-blur-md"
+          className="fixed inset-0 z-[999] flex items-end justify-center bg-[#1F1518]/55 px-2.5 pb-2.5 backdrop-blur-md"
           onClick={onClose}
           role="dialog"
           aria-modal="true"

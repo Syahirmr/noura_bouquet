@@ -1639,7 +1639,7 @@ export function OrdersClient({
                     setSaveAsRecipe(e.target.checked);
                     setSaveAsRecipeTouched(true);
                   }}
-                  className="h-4 w-4 rounded accent-[#5B0F1B]"
+                  className="h-4 w-4 rounded accent-[var(--theme-primary)]"
                 />
                 <span>
                   Simpan sebagai <strong className="font-semibold">Resep Buket</strong>{" "}

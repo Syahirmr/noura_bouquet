@@ -125,7 +125,7 @@ export default function PinPage() {
       className="relative mx-auto flex h-[100dvh] w-full max-w-md flex-col overflow-hidden bg-burgundy-dark"
       style={{
         backgroundImage:
-          "radial-gradient(circle at 50% 18%, rgba(128, 25, 45, 0.72) 0%, rgba(91, 15, 27, 0.92) 38%, #3E0911 66%, #2B060C 100%)",
+          "radial-gradient(circle at 50% 18%, rgba(var(--theme-secondary-rgb), 0.72) 0%, rgba(var(--theme-primary-rgb), 0.94) 44%, color-mix(in srgb, var(--theme-primary) 68%, #12080A) 100%)",
       }}
     >
       {/* Top Recessed Velvet Stage (~43% height) */}
@@ -145,7 +145,7 @@ export default function PinPage() {
             decoding="async"
             className="pointer-events-none absolute left-1/2 top-[-24px] z-[2] h-auto w-[350px] max-w-none -translate-x-[52%] -rotate-[26deg] select-none opacity-[0.25] mix-blend-screen drop-shadow-[0_2px_2px_rgba(15,2,4,0.65)] sm:w-[410px]"
           />
-          <div className="pointer-events-none absolute inset-0 z-[3] bg-gradient-to-b from-transparent via-transparent to-[#1B0307]/55" />
+          <div className="pointer-events-none absolute inset-0 z-[3] bg-gradient-to-b from-transparent via-transparent to-black/45" />
         </div>
 
         {/* Burgundy Header & PIN Capsule Content (z-[5]) */}
@@ -167,7 +167,7 @@ export default function PinPage() {
             className="pointer-events-none mb-2 h-auto w-9 select-none sm:w-10"
           />
 
-          <h1 className="font-serif text-[34px] font-semibold leading-none tracking-tight text-[#F5D5DC]">
+          <h1 className="font-serif text-[34px] font-semibold leading-none tracking-tight text-[var(--theme-on-primary)]">
             Noura Bouquet
           </h1>
 
@@ -183,13 +183,13 @@ export default function PinPage() {
             className="pointer-events-none mt-1.5 h-auto w-32 select-none opacity-90 sm:w-36"
           />
 
-          <p className="mt-2 text-xs font-medium text-[#F3D7DC]/80">
+          <p className="mt-2 text-xs font-medium text-[var(--theme-on-primary)]/80">
             Masukkan 6 digit PIN untuk membuka ruang operasional
           </p>
 
-          {/* Frosted Rose-Glass 6-Dot PIN Capsule */}
+          {/* Frosted Studio-Glass 6-Dot PIN Capsule */}
           <div
-            className={`mt-4 flex items-center justify-center gap-3.5 rounded-full border border-[#F5C7D0]/25 bg-[#FCF8F9]/10 px-6 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-md ${
+            className={`mt-4 flex items-center justify-center gap-3.5 rounded-full border border-white/25 bg-white/10 px-6 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-md ${
               isShaking ? "animate-shake" : ""
             }`}
             role="status"
@@ -207,8 +207,8 @@ export default function PinPage() {
                     filled
                       ? error
                         ? "border-[#FF94A8] bg-[#FF94A8] shadow-[0_0_10px_rgba(255,148,168,0.7)]"
-                        : "border-[#F5D5DC] bg-[#F5D5DC] shadow-[0_0_10px_rgba(245,213,220,0.65)]"
-                      : "border-[#F5C7D0]/45 bg-transparent"
+                        : "border-[var(--theme-on-primary)] bg-[var(--theme-on-primary)] shadow-[0_0_10px_rgba(255,255,255,0.55)]"
+                      : "border-[var(--theme-on-primary)]/45 bg-transparent"
                   }`}
                 />
               );
@@ -218,7 +218,7 @@ export default function PinPage() {
           {/* Compact Status / Error Feedback Slot */}
           <div className="mt-2.5 flex min-h-[24px] items-center justify-center">
             {isSubmitting ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FCF8F9]/15 px-3 py-0.5 text-[11px] font-semibold text-[#F5D5DC]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-semibold text-[var(--theme-on-primary)]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 Memverifikasi PIN...
               </span>
@@ -231,13 +231,13 @@ export default function PinPage() {
         </m.div>
       </section>
 
-      {/* Bottom Elevated Warm Blush-Cream Porcelain Drawer (z-20) */}
+      {/* Bottom Elevated Porcelain Drawer (z-20) */}
       <m.section
         aria-label="Keypad PIN"
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, delay: 0.05, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-20 flex flex-1 flex-col justify-between rounded-t-[32px] border-t border-white/85 bg-[#FCF8F9] px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5 shadow-[0_-18px_42px_rgba(22,2,6,0.42),0_-2px_10px_rgba(22,2,6,0.18)]"
+        className="relative z-20 flex flex-1 flex-col justify-between rounded-t-[32px] border-t border-white/85 bg-blush-canvas px-6 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5 shadow-[0_-18px_42px_rgba(var(--theme-primary-rgb),0.36),0_-2px_10px_rgba(18,10,12,0.18)]"
       >
         {/* Peeking Kitten resting paws & pink rose over the curved cream rim (z-30) */}
         <m.img

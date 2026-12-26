@@ -1,8 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
+import { cookies } from "next/headers";
 import { BottomNav } from "@/components/BottomNav";
 import { MotionProvider } from "@/components/MotionProvider";
 import { PwaRegister } from "@/components/PwaRegister";
+import { ThemeProvider } from "@/components/ThemeProvider";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import {
+  buildThemeCssVars,
+  getActiveThemeMetadata,
+  type ThemeMetadata,
+} from "@/lib/theme";
 import "./globals.css";
 
 const cormorantGaramond = Cormorant_Garamond({
@@ -36,33 +44,59 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#3E0911",
+  themeColor: "#6B1D2E",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const [rawTheme, cookieStore] = await Promise.all([
+    getActiveThemeMetadata(),
+    cookies(),
+  ]);
+  const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const isAuthenticated = await verifySessionToken(sessionToken);
+
+  // Privacy guard: strip personal wallpaper metadata when unauthenticated (e.g. /pin)
+  // so the login screen keeps studio colors without ever fetching or leaking photos.
+  const clientTheme: ThemeMetadata = isAuthenticated
+    ? rawTheme
+    : {
+        ...rawTheme,
+        hasWallpaper: false,
+        wallpaperMime: null,
+        wallpaperUrl: null,
+      };
+
+  const themeCssVars = buildThemeCssVars(clientTheme) as React.CSSProperties;
+
   return (
     <html
       lang="id"
+      style={themeCssVars}
       className={`${cormorantGaramond.variable} ${plusJakartaSans.variable} h-full`}
     >
-      <body className="min-h-full font-sans text-burgundy-dark antialiased">
-        <div
-          aria-hidden="true"
-          className="paper-grain pointer-events-none fixed inset-0 z-0"
-        />
-        <div className="relative z-10">
-          <MotionProvider>
-            {children}
-            <BottomNav />
-          </MotionProvider>
-        </div>
+      <body className="relative z-0 min-h-full font-sans text-burgundy-dark antialiased">
+        <ThemeProvider
+          initialTheme={clientTheme}
+          initialAuthenticated={isAuthenticated}
+        >
+          <div
+            aria-hidden="true"
+            className="paper-grain pointer-events-none fixed inset-0 z-0"
+          />
+          <div className="relative z-10">
+            <MotionProvider>
+              {children}
+              <BottomNav />
+            </MotionProvider>
+          </div>
+        </ThemeProvider>
         <PwaRegister />
       </body>
     </html>

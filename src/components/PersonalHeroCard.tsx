@@ -13,6 +13,7 @@ import {
   type HeroProfile,
 } from "./HeroSheets";
 import { SpringNumber } from "./SpringNumber";
+import { useTheme } from "./ThemeProvider";
 import { TiltCard } from "./TiltCard";
 
 type PersonalHeroCardProps = {
@@ -41,16 +42,22 @@ export function PersonalHeroCard({
   totalSpent,
   totalOmzet,
 }: PersonalHeroCardProps) {
+  const { activeTheme } = useTheme();
   const [profile, setProfile] = useState<HeroProfile>(initialProfile);
   const [budget, setBudget] = useState({
     name: initialBudgetName,
     initialAmount,
   });
   const [avatarFallback, setAvatarFallback] = useState(false);
+  const [wallpaperFailed, setWallpaperFailed] = useState(false);
 
   const [noteSheetOpen, setNoteSheetOpen] = useState(false);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [budgetSheetOpen, setBudgetSheetOpen] = useState(false);
+
+  useEffect(() => {
+    setWallpaperFailed(false);
+  }, [activeTheme.wallpaperUrl]);
 
   useEffect(() => {
     setProfile(initialProfile);
@@ -95,6 +102,9 @@ export function PersonalHeroCard({
   const avatarSrc = avatarFallback
     ? FALLBACK_AVATAR
     : profile.avatarData || DEFAULT_AVATAR;
+  const hasActiveWallpaper = Boolean(
+    activeTheme.wallpaperUrl && !wallpaperFailed,
+  );
 
   return (
     <>
@@ -105,15 +115,46 @@ export function PersonalHeroCard({
         transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
         className="mb-3.5"
       >
-        <TiltCard className="surface-velvet overflow-hidden rounded-[28px] p-4 text-blush-canvas">
+        <TiltCard className="surface-velvet overflow-hidden rounded-[28px] p-4 text-[var(--theme-on-primary)]">
+          {/* Hybrid Opsi C Focal Point: Sharp hero photo under adjustable theme scrim */}
+          {hasActiveWallpaper && activeTheme.wallpaperUrl && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[28px]"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={activeTheme.wallpaperUrl}
+                alt=""
+                aria-hidden="true"
+                decoding="async"
+                onError={() => setWallpaperFailed(true)}
+                className="h-full w-full scale-105 object-cover"
+                style={{ filter: "blur(var(--theme-hero-blur))" }}
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  backgroundImage: "var(--theme-gradient)",
+                  opacity: "var(--theme-hero-dim)",
+                }}
+              />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/10 to-black/30" />
+            </div>
+          )}
+
           {/* Ambient botanical line-art watermark */}
-          <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -bottom-8 -right-6 h-48 w-48 text-piggy-pink/[0.11]" />
+          <BotanicalHeroWatermark
+            className={`animate-botanical-sway pointer-events-none absolute -bottom-8 -right-6 z-[1] h-48 w-48 text-[var(--theme-on-primary)] ${
+              hasActiveWallpaper ? "opacity-[0.07]" : "opacity-[0.11]"
+            }`}
+          />
 
           {/* Top Asymmetric Row: Identity (Left) + Clear Portrait & Note Bubble (Right) */}
           <div className="relative z-10 flex items-end justify-between gap-3">
             {/* Left: Greeting + Editorial Display Name + Subtitle */}
             <div className="min-w-0 flex-1 pb-1.5">
-              <p className="text-xs font-medium text-piggy-pink/80">
+              <p className="text-xs font-medium text-[var(--theme-on-primary)]/80">
                 {greeting}
               </p>
 
@@ -125,15 +166,15 @@ export function PersonalHeroCard({
                 aria-label="Edit nama dan foto profil"
                 className="group mt-0.5 flex max-w-full items-center gap-1.5 text-left"
               >
-                <span className="truncate font-serif text-[34px] font-semibold leading-[1.04] tracking-tight text-blush-canvas">
+                <span className="truncate font-serif text-[34px] font-semibold leading-[1.04] tracking-tight text-[var(--theme-on-primary)]">
                   {profile.displayName}
                 </span>
-                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blush-canvas/10 text-piggy-pink/85 transition-colors group-hover:bg-blush-canvas/20">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/12 text-[var(--theme-on-primary)]/85 transition-colors group-hover:bg-white/22">
                   <Pencil className="h-3 w-3" strokeWidth={2} />
                 </span>
               </m.button>
 
-              <p className="mt-1 truncate text-xs text-pale-pink/72">
+              <p className="mt-1 truncate text-xs text-[var(--theme-on-primary)]/75">
                 {profile.subtitle}
               </p>
             </div>
@@ -161,11 +202,11 @@ export function PersonalHeroCard({
                 {/* Double-dot IG Notes speech tail pointing cleanly below bubble */}
                 <span
                   aria-hidden="true"
-                  className="absolute -bottom-1.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full border border-piggy-pink/60 bg-[#FFF9FA]"
+                  className="absolute -bottom-1.5 left-1/2 h-2 w-2 -translate-x-1/2 rounded-full border border-piggy-pink/60 bg-blush-canvas"
                 />
                 <span
                   aria-hidden="true"
-                  className="absolute -bottom-2.5 left-[54%] h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#FFF9FA]/95"
+                  className="absolute -bottom-2.5 left-[54%] h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-blush-canvas/95"
                 />
               </m.button>
 
@@ -188,11 +229,19 @@ export function PersonalHeroCard({
                     >
                       <stop
                         offset="0%"
-                        stopColor={isBudgetLow ? "#FFD0D9" : "#FCE7EB"}
+                        style={{
+                          stopColor: isBudgetLow
+                            ? "#FFD0D9"
+                            : "var(--color-blush-canvas)",
+                        }}
                       />
                       <stop
                         offset="100%"
-                        stopColor={isBudgetLow ? "#FF8BA0" : "#D98D9A"}
+                        style={{
+                          stopColor: isBudgetLow
+                            ? "#FF8BA0"
+                            : "var(--color-rose-gold)",
+                        }}
                       />
                     </linearGradient>
                   </defs>
@@ -201,7 +250,7 @@ export function PersonalHeroCard({
                     cy={RING_SIZE / 2}
                     r={RING_RADIUS}
                     fill="none"
-                    stroke="rgba(243, 215, 220, 0.18)"
+                    stroke="rgba(255, 255, 255, 0.22)"
                     strokeWidth={RING_STROKE}
                   />
                   <m.circle
@@ -225,7 +274,7 @@ export function PersonalHeroCard({
                   transition={SPRING_TAP}
                   onClick={() => setProfileSheetOpen(true)}
                   aria-label="Ubah foto profil"
-                  className="absolute h-[82px] w-[82px] overflow-hidden rounded-full border-2 border-piggy-pink/75 bg-burgundy-dark shadow-lg"
+                  className="absolute h-[82px] w-[82px] overflow-hidden rounded-full border-2 border-white/70 bg-burgundy-dark shadow-lg"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -240,12 +289,12 @@ export function PersonalHeroCard({
           </div>
 
           {/* Primary Metric Row: Total Omzet (SpringNumber) + Contextual Lihat Order Link Pill */}
-          <div className="relative z-10 mt-3.5 flex items-end justify-between gap-3 border-t border-pale-pink/15 pt-3">
+          <div className="relative z-10 mt-3.5 flex items-end justify-between gap-3 border-t border-white/18 pt-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-medium text-pale-pink/75">
+              <p className="text-[11px] font-medium text-[var(--theme-on-primary)]/78">
                 Total Omzet
               </p>
-              <p className="mt-1 text-[31px] font-bold leading-none tracking-tight text-blush-canvas tabular-nums">
+              <p className="mt-1 text-[31px] font-bold leading-none tracking-tight text-[var(--theme-on-primary)] tabular-nums">
                 <SpringNumber value={totalOmzet} />
               </p>
             </div>
@@ -267,7 +316,7 @@ export function PersonalHeroCard({
             whileTap={{ scale: 0.985 }}
             transition={SPRING_TAP}
             onClick={() => setBudgetSheetOpen(true)}
-            className="relative z-10 mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border border-pale-pink/18 bg-blush-canvas/[0.08] px-3.5 py-2 text-left backdrop-blur-sm transition-colors active:bg-blush-canvas/[0.14]"
+            className="relative z-10 mt-3 flex min-h-[44px] w-full items-center justify-between gap-2 rounded-2xl border border-white/20 bg-black/15 px-3.5 py-2 text-left backdrop-blur-sm transition-colors active:bg-black/25"
           >
             <div className="flex min-w-0 items-center gap-2">
               <span
@@ -277,19 +326,23 @@ export function PersonalHeroCard({
                     : "bg-[#8DE0B4] shadow-[0_0_8px_rgba(141,224,180,0.75)]"
                 }`}
               />
-              <span className="truncate text-xs text-pale-pink/85 tabular-nums">
+              <span className="truncate text-xs text-[var(--theme-on-primary)]/88 tabular-nums">
                 Sisa Modal{" "}
                 <strong
                   className={`font-semibold ${
-                    remainingBudget < 0 ? "text-[#FFB3C1]" : "text-blush-canvas"
+                    remainingBudget < 0
+                      ? "text-[#FFB3C1]"
+                      : "text-[var(--theme-on-primary)]"
                   }`}
                 >
                   {formatIDR(remainingBudget)}
                 </strong>{" "}
-                <span className="text-pale-pink/65">({usagePercent}%)</span>
+                <span className="text-[var(--theme-on-primary)]/70">
+                  ({usagePercent}%)
+                </span>
               </span>
             </div>
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-piggy-pink">
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[var(--theme-on-primary)]/95">
               Atur Modal
               <SlidersHorizontal className="h-3 w-3" strokeWidth={2.2} />
             </span>
@@ -298,8 +351,8 @@ export function PersonalHeroCard({
           {/* Editorial Italic Quote Footer */}
           {profile.quoteText && (
             <div className="relative z-10 mt-2.5 flex flex-col items-center gap-1 pt-0.5">
-              <BotanicalDivider className="h-2.5 w-14 text-piggy-pink/60" />
-              <p className="max-w-full truncate text-center font-serif text-[14.5px] italic tracking-wide text-pale-pink/85">
+              <BotanicalDivider className="h-2.5 w-14 text-[var(--theme-on-primary)]/60" />
+              <p className="max-w-full truncate text-center font-serif text-[14.5px] italic tracking-wide text-[var(--theme-on-primary)]/85">
                 &ldquo;{profile.quoteText}&rdquo;
               </p>
             </div>

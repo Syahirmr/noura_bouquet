@@ -243,7 +243,7 @@ export function BottomNav() {
             transition={{ duration: 0.18 }}
             onClick={() => setRailOpen(false)}
             aria-hidden="true"
-            className="fixed inset-0 z-[90] bg-[#22060B]/40 backdrop-blur-[3px]"
+            className="fixed inset-0 z-[90] bg-[#1F1518]/45 backdrop-blur-[3px]"
           />
         )}
       </AnimatePresence>
@@ -287,9 +287,21 @@ export function BottomNav() {
                       x2="0"
                       y2="1"
                     >
-                      <stop offset="0%" stopColor="#4C0C18" />
-                      <stop offset="52%" stopColor="#3E0911" />
-                      <stop offset="100%" stopColor="#2B060C" />
+                      <stop
+                        offset="0%"
+                        style={{ stopColor: "var(--theme-secondary)" }}
+                      />
+                      <stop
+                        offset="52%"
+                        style={{ stopColor: "var(--theme-primary)" }}
+                      />
+                      <stop
+                        offset="100%"
+                        style={{
+                          stopColor:
+                            "color-mix(in srgb, var(--theme-primary) 72%, #12080A)",
+                        }}
+                      />
                     </linearGradient>
                   </defs>
                   <path
@@ -299,7 +311,7 @@ export function BottomNav() {
                   <path
                     d="M 0 0.75 L 554 0.75 C 568 0.75 570 41.75 600 41.75 C 630 41.75 632 0.75 646 0.75 L 1200 0.75"
                     fill="none"
-                    stroke="rgba(245, 199, 208, 0.28)"
+                    stroke="rgba(255, 255, 255, 0.24)"
                     strokeWidth="1.2"
                   />
                 </m.svg>
@@ -348,16 +360,16 @@ export function BottomNav() {
                     className="group relative flex h-full min-h-[44px] flex-col items-center justify-center"
                   >
                     {active ? (
-                      <span className="absolute bottom-[7px] text-[10px] font-semibold leading-none tracking-wide text-piggy-pink">
+                      <span className="absolute bottom-[7px] text-[10px] font-semibold leading-none tracking-wide text-[var(--theme-on-primary)]">
                         {item.label}
                       </span>
                     ) : (
                       <div className="flex flex-col items-center justify-center gap-1 transition-transform duration-150 group-active:scale-90">
                         <Icon
-                          className="h-[19px] w-[19px] text-pale-pink/68 transition-colors group-hover:text-piggy-pink"
+                          className="h-[19px] w-[19px] text-[var(--theme-on-primary)]/70 transition-colors group-hover:text-[var(--theme-on-primary)]"
                           strokeWidth={1.8}
                         />
-                        <span className="text-[10px] font-medium leading-none tracking-wide text-pale-pink/62">
+                        <span className="text-[10px] font-medium leading-none tracking-wide text-[var(--theme-on-primary)]/65">
                           {item.label}
                         </span>
                       </div>
@@ -424,7 +436,7 @@ export function BottomNav() {
                           </span>
 
                           {/* Luminous circular icon well seated cleanly inside the frosted glass rail */}
-                          <span className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-piggy-pink/30 bg-blush-canvas/15 text-blush-canvas shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] transition-colors hover:bg-piggy-pink/25">
+                          <span className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-[var(--theme-on-primary)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] transition-colors hover:bg-white/25">
                             <Icon className="h-[19px] w-[19px]" strokeWidth={1.9} />
                           </span>
                         </m.button>
@@ -444,7 +456,7 @@ export function BottomNav() {
               aria-expanded={railOpen}
               aria-haspopup="menu"
               aria-label={railOpen ? "Tutup aksi cepat" : "Buka aksi cepat"}
-              className="surface-fab-orb relative z-[100] flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-full text-blush-canvas"
+              className="surface-fab-orb relative z-[100] flex h-[56px] w-[56px] shrink-0 items-center justify-center rounded-full text-[var(--theme-on-primary)]"
             >
               <m.span
                 animate={{ rotate: railOpen ? 45 : 0 }}

@@ -80,9 +80,9 @@ export function BouquetTagEmblem({ className = "h-7 w-7" }: IconProps) {
       {/* Bouquet wrap cone */}
       <path
         d="M8.5 14.5L16 27.5L23.5 14.5C20.8 15.8 18.4 16.2 16 16.2C13.6 16.2 11.2 15.8 8.5 14.5Z"
-        fill="#F5C7D0"
+        fill="var(--color-piggy-pink)"
         fillOpacity="0.55"
-        stroke="#5B0F1B"
+        stroke="var(--theme-primary)"
         strokeWidth="1.5"
         strokeLinejoin="round"
       />
@@ -91,8 +91,8 @@ export function BouquetTagEmblem({ className = "h-7 w-7" }: IconProps) {
         cx="16"
         cy="9.5"
         r="4"
-        fill="#F3D7DC"
-        stroke="#5B0F1B"
+        fill="var(--color-pale-pink)"
+        stroke="var(--theme-primary)"
         strokeWidth="1.5"
       />
       <circle
@@ -100,7 +100,7 @@ export function BouquetTagEmblem({ className = "h-7 w-7" }: IconProps) {
         cy="11.8"
         r="3.1"
         fill="#FFFFFF"
-        stroke="#5B0F1B"
+        stroke="var(--theme-primary)"
         strokeWidth="1.4"
       />
       <circle
@@ -108,19 +108,19 @@ export function BouquetTagEmblem({ className = "h-7 w-7" }: IconProps) {
         cy="11.8"
         r="3.1"
         fill="#FFFFFF"
-        stroke="#5B0F1B"
+        stroke="var(--theme-primary)"
         strokeWidth="1.4"
       />
       {/* Ribbon knot */}
       <path
         d="M12.5 20.5C14.5 21.4 17.5 21.4 19.5 20.5"
-        stroke="#5B0F1B"
+        stroke="var(--theme-primary)"
         strokeWidth="1.5"
         strokeLinecap="round"
       />
       <path
         d="M16 21L13.5 24.5M16 21L18.5 24.5"
-        stroke="#D98D9A"
+        stroke="var(--color-rose-gold)"
         strokeWidth="1.4"
         strokeLinecap="round"
       />
