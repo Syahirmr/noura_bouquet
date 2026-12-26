@@ -147,3 +147,7 @@ Pengguna atau bot bisa mengirim payload raksasa untuk menguras memori serverless
   1. **Salinan 1 (Primary):** Database Neon Postgres (dengan branch `production` terpisah dari `testing`).
   2. **Salinan 2 (Cloud Readable):** Google Sheets 6-tab yang tersinkron otomatis setiap ada Order Selesai atau Struk Belanja.
   3. **Salinan 3 (Offline Raw Recovery):** Unduh **Backup Mentah (`.json`)** dari menu Profil minimal 1 bulan sekali lalu simpan di Google Drive pribadi / laptop — ini menyimpan seluruh 12 tabel mentah apa adanya untuk pemulihan darurat (*disaster recovery*).
+
+### Isolasi Scope Environment & Kebersihan Clipboard
+- **Jangan campur `Production` dan `Preview`:** `DATABASE_URL` dan URL webhook eksternal (misal Google Sheets/Apps Script) **wajib terpisah** antara branch `Preview` (`testing`) dan `Production` (`production`). Jangan pernah menempelkan URL database atau webhook live ke `.env.local` lokal maupun deployment Preview.
+- **Kebersihan Clipboard OS:** Setiap selesai menyalin `DATABASE_URL`, API key, `SESSION_SECRET`, atau webhook secret, segera **timpa clipboard** (salin teks biasa lain) dan **hapus entri sensitif di Clipboard History** (Windows `Win + V` / macOS clipboard manager) agar tidak ikut ter-paste tidak sengaja atau tersimpan di riwayat sinkronisasi cloud.

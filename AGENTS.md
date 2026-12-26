@@ -15,6 +15,11 @@
 6. Follow `DESIGN_SPEC.md` strictly (Mobile-First, Anti-AI-Slop).
 7. Fail-Fast: Max 2 retries on the same error, then STOP and report exact error.
 
+## Branch & Environment Guardrail
+- All feature work, experiments, and fixes MUST happen on `staging` (never develop directly on `master`). Promote to `master` only after verification on Vercel Preview, then switch local back to `staging`.
+- Keep local `.env.local` pointed strictly at Neon `testing` and testing external webhooks (never production URLs/sheets).
+- Keep `.neon` gitignored so local CLI branch state is never committed.
+
 ## Commands
 - Push schema: `npm run db:push`
 - Seed DB: `npm run db:seed`

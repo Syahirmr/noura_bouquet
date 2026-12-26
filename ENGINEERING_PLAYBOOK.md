@@ -38,3 +38,20 @@ Catatan permanen dari proyek **Noura Bouquet** (Next.js 16 App Router + Tailwind
   - Next.js 16 memakai `src/proxy.ts` (bukan `middleware.ts`), dan `cacheComponents` di `next.config.ts` bentrok dengan `export const dynamic = 'force-dynamic'`.
   - `drizzle-kit` & `tsx` tidak otomatis membaca `.env.local`; wajib panggil `dotenv.config({ path: '.env.local' })` di `drizzle.config.ts` dan `seed.ts`.
   - Di Windows PowerShell 5.1, selalu tulis file teks dengan `UTF8Encoding $false` (tanpa BOM) agar parser JSON/TS/Markdown tidak error, dan pantau sisa disk sebelum `npm install`/`build` (cegah `ENOSPC`).
+
+## 4. STAGING-FIRST & ENVIRONMENT ISOLATION (Git + Neon + Vercel)
+- **Pemisahan 2 Jalur Ketat:**
+  - `staging` → Vercel **Preview** → Neon branch `testing` + Google Sheets/webhook **testing** (sama dengan `.env.local` lokal).
+  - `master` → Vercel **Production** → Neon branch `production` + Google Sheets/webhook **live**.
+- **Jebakan Env `Secret` di Vercel:** Variabel bertipe *Secret* dengan scope gabungan `Production and Preview` tidak bisa diedit sebagian di UI. Jika perlu dipisah, **pastikan dulu nilai production sudah aman/tercatat**, hapus entry gabungan tersebut, lalu buat ulang 2 entry terpisah (`Production`-only dan `Preview`-only).
+- **UAT Mobile di Preview:** Untuk uji langsung di HP dari deployment Vercel Preview, gunakan fitur **Shareable Link** (paket Hobby mengizinkan 1 link aktif) atau sesuaikan *Deployment Protection* jika aplikasi sudah memiliki gerbang login default-deny sendiri (seperti `/pin` + `src/proxy.ts`).
+- **Alur Rilis Bersih:** Uji fitur di Preview `staging` → merge `staging` ke `master` (promote ke Production) → segera kembalikan branch lokal ke `staging` (`git checkout staging`).
+
+## 5. NON-BLOCKING WEBHOOK & GOOGLE APPS SCRIPT GOTCHAS
+- **Ketahanan Cold Start & Konkurensi:** Panggil webhook eksternal lewat `after()` dari `next/server` agar respon API pengguna tidak menunggu, gunakan timeout `30s` (aman untuk cold start Apps Script), lalu pasang `LockService.getScriptLock()` + guard timestamp (`LAST_SYNC_MS`) di sisi receiver agar sync paralel tidak menimpa data dengan snapshot lebih lama.
+- **Aturan Wajib Publish Apps Script:** Menyimpan kode di editor GAS **tidak** memperbarui URL `/exec`. Setiap perubahan wajib dipublikasikan lewat **Deploy → Manage deployments → Edit → New version → Deploy**.
+- **Standar UX Spreadsheet Otomatis:**
+  - Biarkan tabel kelolaan tetap satu baris rapi (`WrapStrategy.OVERFLOW`, hindari row tinggi berantakan).
+  - Paksa kolom **`Tahun`** memakai format `"0"` (jangan `"integer"` default dengan pemisah ribuan, supaya tampil `2026` bukan `2,026`).
+  - Sisakan **1 baris kosong** di antara banner judul (*merged*) dan baris header agar fitur Filter & Sort di Google Sheets berjalan normal.
+  - Perlakukan 6 tab hasil sync sebagai **read-only**; pengguna tetap bebas membuat tab analisis/catatan pribadi tambahan di workbook yang sama.
