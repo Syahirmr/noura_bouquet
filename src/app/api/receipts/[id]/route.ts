@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { inventoryBatches, receipts } from "@/db/schema";
 import { recalculateInventoryItemSummary } from "@/lib/inventory";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -68,6 +69,8 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
     revalidatePath("/expenses");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    scheduleSheetsSync("receipt_deleted");
 
     return NextResponse.json({ ok: true, id: deleted.id });
   } catch (err) {

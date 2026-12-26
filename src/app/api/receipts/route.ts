@@ -10,6 +10,7 @@ import {
   type ReceiptItem,
 } from "@/db/schema";
 import { syncPurchasedMaterialsToInventory } from "@/lib/inventory";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -220,6 +221,8 @@ export async function POST(request: NextRequest) {
     revalidatePath("/expenses");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    scheduleSheetsSync("receipt_created");
 
     return NextResponse.json(
       {

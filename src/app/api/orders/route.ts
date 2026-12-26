@@ -28,6 +28,7 @@ import {
   resolveMiscCostForWrite,
   upsertBouquetRecipe,
 } from "@/lib/recipes";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -401,6 +402,11 @@ export async function POST(request: NextRequest) {
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    // Smart Milestone: auto-sync to Google Sheets ONLY when created order is already Selesai ("done")
+    if (finalOrder.status === "done") {
+      scheduleSheetsSync("order_created_done");
+    }
 
     return NextResponse.json(
       { order: { ...finalOrder, usages: insertedUsages } },

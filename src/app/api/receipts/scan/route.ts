@@ -8,6 +8,9 @@ import { getOrSeedFundingSources } from "@/lib/funding-sources";
 
 export const maxDuration = 30;
 
+const MAX_REQUEST_PAYLOAD_BYTES = 8 * 1024 * 1024; // 8 MB hard cap
+const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
 const scanRequestSchema = z.object({
   imageBase64: z
     .string()
@@ -365,14 +368,61 @@ function normalizeRawScanPayload(raw: unknown): Record<string, unknown> | null {
 }
 
 export async function POST(request: NextRequest) {
-  let body: unknown;
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader) {
+    const contentLength = Number(contentLengthHeader);
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > MAX_REQUEST_PAYLOAD_BYTES
+    ) {
+      return NextResponse.json(
+        { error: "Ukuran foto struk melebihi batas maksimal 8 MB." },
+        { status: 413 },
+      );
+    }
+  }
+
+  let rawBodyText: string;
   try {
-    body = await request.json();
+    rawBodyText = await request.text();
   } catch {
     return NextResponse.json(
       { error: "Format permintaan tidak valid." },
       { status: 400 },
     );
+  }
+
+  if (Buffer.byteLength(rawBodyText, "utf8") > MAX_REQUEST_PAYLOAD_BYTES) {
+    return NextResponse.json(
+      { error: "Ukuran foto struk melebihi batas maksimal 8 MB." },
+      { status: 413 },
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(rawBodyText);
+  } catch {
+    return NextResponse.json(
+      { error: "Format permintaan tidak valid." },
+      { status: 400 },
+    );
+  }
+
+  if (isRecord(body)) {
+    const rawMime = typeof body.mimeType === "string" ? body.mimeType.trim().toLowerCase() : "";
+    if (
+      rawMime === "image/svg+xml" ||
+      (rawMime.length > 0 && !ALLOWED_MIME_TYPES.has(rawMime))
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Format file tidak didukung. Gunakan foto JPG, PNG, atau WebP (SVG tidak diperbolehkan).",
+        },
+        { status: 400 },
+      );
+    }
   }
 
   const parsedInput = scanRequestSchema.safeParse(body);

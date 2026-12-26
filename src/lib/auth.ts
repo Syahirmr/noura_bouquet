@@ -43,10 +43,28 @@ async function importHmacKey(
   );
 }
 
+const MIN_PROD_SECRET_LENGTH = 16;
+
+function getValidatedSessionSecret(): string | null {
+  const raw = process.env.SESSION_SECRET?.trim();
+  if (!raw) {
+    return null;
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    raw.length < MIN_PROD_SECRET_LENGTH
+  ) {
+    return null;
+  }
+  return raw;
+}
+
 export async function signSessionToken(): Promise<string> {
-  const secret = process.env.SESSION_SECRET;
+  const secret = getValidatedSessionSecret();
   if (!secret) {
-    throw new Error("SESSION_SECRET is not set in the environment.");
+    throw new Error(
+      "SESSION_SECRET is missing or too weak for signing sessions.",
+    );
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -71,7 +89,7 @@ export async function signSessionToken(): Promise<string> {
 export async function verifySessionToken(
   token: string | null | undefined,
 ): Promise<boolean> {
-  const secret = process.env.SESSION_SECRET;
+  const secret = getValidatedSessionSecret();
   if (!token || !secret) {
     return false;
   }

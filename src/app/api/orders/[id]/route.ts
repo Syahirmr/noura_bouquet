@@ -12,6 +12,7 @@ import {
   roundQty,
 } from "@/lib/inventory";
 import { resolveMiscCostForWrite } from "@/lib/recipes";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -341,6 +342,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     revalidatePath("/materials");
     revalidatePath("/orders");
 
+    // Smart Milestone: sync when transitioning into/out of Selesai ("done") or editing a Selesai order
+    if (existing.status === "done" || updated.status === "done") {
+      scheduleSheetsSync("order_updated_done");
+    }
+
     return NextResponse.json({ order: updated });
   } catch (err) {
     console.error("PATCH /api/orders/[id] failed:", err);
@@ -364,7 +370,7 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
   try {
     const db = getDb();
     const [existing] = await db
-      .select({ id: orders.id })
+      .select({ id: orders.id, status: orders.status })
       .from(orders)
       .where(eq(orders.id, orderId))
       .limit(1);
@@ -387,6 +393,11 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    // Smart Milestone: sync ONLY when the deleted order was Selesai ("done")
+    if (existing.status === "done") {
+      scheduleSheetsSync("order_deleted_done");
+    }
 
     return NextResponse.json({ ok: true, id: deleted?.id ?? orderId });
   } catch (err) {

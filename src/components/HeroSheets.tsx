@@ -4,7 +4,11 @@ import { m } from "framer-motion";
 import {
   Camera,
   Check,
+  Download,
+  ExternalLink,
+  FileSpreadsheet,
   Loader2,
+  RefreshCw,
   RotateCcw,
   Sparkles,
   Trash2,
@@ -183,6 +187,16 @@ export function EditProfileSheet({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Backup & Google Sheets state
+  const [sheetsStatusLoading, setSheetsStatusLoading] = useState(false);
+  const [sheetsConfigured, setSheetsConfigured] = useState<boolean | null>(
+    null,
+  );
+  const [sheetViewUrl, setSheetViewUrl] = useState<string | null>(null);
+  const [syncingSheets, setSyncingSheets] = useState(false);
+  const [syncedAtLabel, setSyncedAtLabel] = useState<string | null>(null);
+  const [sheetsSyncError, setSheetsSyncError] = useState<string | null>(null);
+
   useEffect(() => {
     if (open) {
       setDisplayName(profile.displayName);
@@ -192,8 +206,68 @@ export function EditProfileSheet({
       setCompressedKb(null);
       setPreviewFallback(false);
       setError(null);
+      setSheetsSyncError(null);
     }
   }, [open, profile]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setSheetsStatusLoading(true);
+    void fetch("/api/backup/sheets-sync", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: { configured?: boolean; sheetUrl?: string | null } | null,
+        ) => {
+          if (cancelled || !data) return;
+          setSheetsConfigured(Boolean(data.configured));
+          setSheetViewUrl(data.sheetUrl ?? null);
+        },
+      )
+      .catch(() => {
+        if (!cancelled) {
+          setSheetsConfigured(false);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setSheetsStatusLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const handleManualSheetsSync = async () => {
+    if (syncingSheets) return;
+    setSyncingSheets(true);
+    setSheetsSyncError(null);
+    try {
+      const res = await fetch("/api/backup/sheets-sync", {
+        method: "POST",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        syncedAtWib?: string | null;
+        error?: string | null;
+      } | null;
+
+      if (!res.ok || !data?.ok) {
+        setSheetsSyncError(
+          data?.error ?? "Gagal sinkronisasi ke Google Sheets.",
+        );
+        return;
+      }
+
+      setSyncedAtLabel(data.syncedAtWib ?? "Baru saja");
+    } catch {
+      setSheetsSyncError("Koneksi terganggu. Coba lagi sebentar.");
+    } finally {
+      setSyncingSheets(false);
+    }
+  };
 
   const effectiveAvatar =
     avatarDraft !== undefined ? avatarDraft : profile.avatarData;
@@ -429,6 +503,92 @@ export function EditProfileSheet({
           Simpan Profil
         </m.button>
       </form>
+
+      {/* Backup & Google Sheets Controls */}
+      <div className="mt-5 space-y-2.5 border-t border-pale-pink/90 pt-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <FileSpreadsheet
+              className="h-4 w-4 text-burgundy"
+              strokeWidth={1.9}
+            />
+            <h3 className="text-xs font-bold text-burgundy-dark">
+              Backup &amp; Google Sheets
+            </h3>
+          </div>
+          {syncedAtLabel ? (
+            <span className="rounded-full bg-profit-bg px-2.5 py-0.5 text-[10px] font-semibold text-profit-text tabular-nums">
+              Tersinkron · {syncedAtLabel}
+            </span>
+          ) : sheetsConfigured === false ? (
+            <span className="rounded-full bg-blush-canvas px-2.5 py-0.5 text-[10px] font-medium text-muted-plum">
+              Belum dihubungkan
+            </span>
+          ) : null}
+        </div>
+
+        <div className="rounded-2xl border border-pale-pink/85 bg-blush-canvas/75 p-3 space-y-2.5">
+          {sheetsConfigured === false && !sheetsStatusLoading && (
+            <p className="text-[11px] font-medium text-muted-plum">
+              Google Sheets belum dihubungkan di pengaturan server.
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              transition={SPRING_TAP}
+              disabled={
+                syncingSheets ||
+                sheetsStatusLoading ||
+                sheetsConfigured === false
+              }
+              onClick={() => void handleManualSheetsSync()}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl border border-rose-gold/55 bg-card-white px-3.5 text-xs font-semibold text-burgundy shadow-sm disabled:opacity-50"
+            >
+              {syncingSheets ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" strokeWidth={2} />
+              )}
+              {syncingSheets ? "Menyinkronkan..." : "Sync ke Sheets"}
+            </m.button>
+
+            {sheetViewUrl && (
+              <a
+                href={sheetViewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-2xl border border-pale-pink bg-pale-pink/40 px-3.5 text-xs font-semibold text-burgundy-dark transition-colors active:bg-pale-pink/65"
+              >
+                Buka Sheets
+                <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
+              </a>
+            )}
+          </div>
+
+          {sheetsSyncError && (
+            <p className="rounded-xl bg-danger-bg px-3 py-2 text-[11px] font-medium text-danger-text">
+              {sheetsSyncError}
+            </p>
+          )}
+
+          <a
+            href="/api/backup/json"
+            download
+            className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-pale-pink/90 bg-card-white/85 px-3 text-[11px] font-semibold text-muted-plum transition-colors active:bg-pale-pink/35"
+          >
+            <Download className="h-3.5 w-3.5" strokeWidth={2} />
+            Backup Mentah (.json)
+          </a>
+
+          <p className="text-[10.5px] leading-relaxed text-muted-plum">
+            Order Selesai &amp; Belanja otomatis masuk ke Google Sheets. Klik
+            Sync setelah opname stok massal.
+          </p>
+        </div>
+      </div>
     </CenterModal>
   );
 }
