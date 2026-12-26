@@ -622,7 +622,7 @@ export async function buildSheetsSyncPayload(
         rows: daftarOrderRows,
         formats: {
           "1": "integer",
-          "3": "integer",
+          "3": "year",
           "7": "center",
           "8": "currency",
           "9": "currency",
@@ -651,7 +651,7 @@ export async function buildSheetsSyncPayload(
         rows: belanjaRows,
         formats: {
           "1": "integer",
-          "3": "integer",
+          "3": "year",
           "7": "center",
           "8": "currency",
           "9": "currency",
@@ -697,7 +697,7 @@ export async function buildSheetsSyncPayload(
         ],
         rows: kloterRows,
         formats: {
-          "3": "integer",
+          "3": "year",
           "5": "center",
           "6": "number",
           "7": "number",

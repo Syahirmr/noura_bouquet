@@ -584,8 +584,8 @@ export function EditProfileSheet({
           </a>
 
           <p className="text-[10.5px] leading-relaxed text-muted-plum">
-            Order Selesai &amp; Belanja otomatis masuk ke Google Sheets. Klik
-            Sync setelah opname stok massal.
+            Order Selesai, Belanja, dan perubahan Stok otomatis masuk ke Google
+            Sheets.
           </p>
         </div>
       </div>

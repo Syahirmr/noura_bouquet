@@ -12,6 +12,7 @@ import {
   getSingleInventoryItemWithBatches,
   roundQty,
 } from "@/lib/inventory";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -151,6 +152,8 @@ export async function POST(request: NextRequest) {
       revalidatePath("/materials");
       revalidatePath("/orders");
 
+      scheduleSheetsSync("inventory-created");
+
       return NextResponse.json(
         { item: enriched ?? existing, mergedIntoExisting: true },
         { status: 200 },
@@ -188,6 +191,8 @@ export async function POST(request: NextRequest) {
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    scheduleSheetsSync("inventory-created");
 
     return NextResponse.json(
       { item: enriched ?? created, mergedIntoExisting: false },

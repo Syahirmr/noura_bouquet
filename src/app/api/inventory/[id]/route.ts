@@ -13,6 +13,7 @@ import {
   recalculateInventoryItemSummary,
   roundQty,
 } from "@/lib/inventory";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -373,6 +374,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     revalidatePath("/materials");
     revalidatePath("/orders");
 
+    scheduleSheetsSync("inventory-updated");
+
     return NextResponse.json({ item: enriched });
   } catch (err) {
     console.error("PATCH /api/inventory/[id] failed:", err);
@@ -410,6 +413,8 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    scheduleSheetsSync("inventory-deleted");
 
     return NextResponse.json({ ok: true, id: deleted.id });
   } catch (err) {
