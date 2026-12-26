@@ -1,4 +1,4 @@
-const STATIC_CACHE = "noura-static-v1";
+const STATIC_CACHE = "noura-static-v2";
 const PRECACHE_ASSETS = [
   "/offline",
   "/icons/icon-192.png",
@@ -30,6 +30,39 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "PURGE_THEME_CACHE") return;
+
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys.map((key) =>
+          caches.open(key).then((cache) =>
+            cache.keys().then((requests) =>
+              Promise.all(
+                requests
+                  .filter((req) => {
+                    const reqUrl = new URL(req.url);
+                    return (
+                      reqUrl.pathname === "/manifest.webmanifest" ||
+                      reqUrl.pathname === "/" ||
+                      reqUrl.pathname === "/expenses" ||
+                      reqUrl.pathname === "/materials" ||
+                      reqUrl.pathname === "/orders" ||
+                      reqUrl.pathname === "/pin" ||
+                      req.mode === "navigate"
+                    );
+                  })
+                  .map((req) => cache.delete(req)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
@@ -37,8 +70,12 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Finance-safe: NEVER cache API routes or PIN auth screen
-  if (url.pathname.startsWith("/api/") || url.pathname === "/pin") {
+  // Finance & theme-safe: NEVER intercept or cache API routes, PIN auth screen, or dynamic manifest
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname === "/pin" ||
+    url.pathname === "/manifest.webmanifest"
+  ) {
     return;
   }
 

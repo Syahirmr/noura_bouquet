@@ -32,7 +32,7 @@ import {
   type ThemeMetadata,
 } from "@/lib/theme-utils";
 import { CenterModal } from "./CenterModal";
-import { useTheme } from "./ThemeProvider";
+import { bustPwaThemeCache, useTheme } from "./ThemeProvider";
 
 type ThemeStudioSheetProps = {
   open: boolean;
@@ -317,6 +317,7 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
       setStagedWallpaper(null);
       setRemoveWallpaper(false);
       setSavedNotice(true);
+      bustPwaThemeCache();
       router.refresh();
 
       window.setTimeout(() => {
@@ -360,6 +361,7 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
       setStagedWallpaper(null);
       setRemoveWallpaper(false);
       setConfirmReset(false);
+      bustPwaThemeCache();
       router.refresh();
       onClose();
     } catch {

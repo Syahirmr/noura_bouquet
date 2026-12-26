@@ -14,6 +14,7 @@ import {
 import {
   buildThemeCssVars,
   DEFAULT_THEME,
+  mixHexColors,
   sanitizeThemeConfig,
   type ThemeConfig,
   type ThemeMetadata,
@@ -177,13 +178,19 @@ export function ThemeProvider({
     };
   }, [theme, draft]);
 
-  // Apply live CSS variables to <html> whenever activeTheme changes
+  // Apply live CSS variables, html overscroll canvas, and theme-color meta whenever activeTheme changes
   useEffect(() => {
     const vars = buildThemeCssVars(activeTheme);
     const rootStyle = document.documentElement.style;
     for (const [key, value] of Object.entries(vars)) {
       rootStyle.setProperty(key, value);
     }
+
+    // Keep <html> background synced to the light canvas tint to eliminate stale rubber-band/notch bleed
+    rootStyle.backgroundColor =
+      activeTheme.bodyAmbiance === "clean"
+        ? "#FAF7F5"
+        : mixHexColors("#FFFFFF", activeTheme.primaryColor, 0.04);
 
     const themeColorMetas = document.head.querySelectorAll<HTMLMetaElement>(
       'meta[name="theme-color"]',
@@ -332,4 +339,59 @@ function GlobalBackdrop({ bodyAmbiance, wallpaperUrl }: GlobalBackdropProps) {
 
 export function useTheme(): ThemeContextValue {
   return useContext(ThemeContext);
+}
+
+/**
+ * Forces the browser and active Service Worker to drop stale manifest / HTML caches
+ * right after saving or resetting a theme so PWA chrome picks up the new theme_color.
+ */
+export function bustPwaThemeCache(): void {
+  if (typeof window === "undefined") return;
+
+  try {
+    const manifestLink = document.head.querySelector<HTMLLinkElement>(
+      'link[rel="manifest"]',
+    );
+    if (manifestLink) {
+      manifestLink.href = `/manifest.webmanifest?v=${Date.now()}`;
+    }
+  } catch {
+    // Ignore DOM access errors
+  }
+
+  try {
+    navigator.serviceWorker?.controller?.postMessage({
+      type: "PURGE_THEME_CACHE",
+    });
+  } catch {
+    // Ignore SW messaging errors
+  }
+
+  try {
+    if ("caches" in window) {
+      void window.caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys.map((key) =>
+              window.caches.open(key).then((cache) =>
+                cache.keys().then((requests) =>
+                  Promise.all(
+                    requests
+                      .filter(
+                        (req) =>
+                          new URL(req.url).pathname === "/manifest.webmanifest",
+                      )
+                      .map((req) => cache.delete(req)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+        .catch(() => {});
+    }
+  } catch {
+    // Ignore Cache Storage API errors in restricted contexts
+  }
 }
