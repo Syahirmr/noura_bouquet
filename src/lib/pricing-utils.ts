@@ -1,7 +1,7 @@
 export const DEFAULT_LABOR_RATE_PER_HOUR = 20_000;
 export const DEFAULT_OVERHEAD_PERCENT = 5;
 export const DEFAULT_TARGET_MARGIN_PERCENT = 50;
-export const PRICING_MARGIN_TIERS = [40, 50, 60, 70] as const;
+export const PRICING_MARGIN_TIERS = [30, 40, 50, 60] as const;
 
 export type MarginHealthStatus = "loss" | "thin" | "healthy" | "strong";
 
@@ -39,12 +39,33 @@ export type MarginPresetComparison = {
   suggestedPrice: number;
   profit: number;
   actualMarginPercent: number;
+  multiplierLabel: string;
+  totalTakeHome: number;
 };
 
 export type CurrentPriceEvaluation = {
   sellingPrice: number;
   profit: number;
   marginPercent: number;
+  health: MarginHealthStatus;
+};
+
+export type CustomPriceEvaluationInput = {
+  totalHpp: number;
+  laborCost: number;
+  materialCost: number;
+  overheadCost: number;
+  extraCost?: number;
+  sellingPrice: number;
+};
+
+export type CustomPriceEvaluation = {
+  sellingPrice: number;
+  businessProfit: number;
+  totalTakeHome: number;
+  actualMarginPercent: number;
+  markupMultiple: number;
+  multiplierLabel: string;
   health: MarginHealthStatus;
 };
 
@@ -64,6 +85,8 @@ export type PricingBreakdown = {
   targetMarginPercent: number;
   suggestedPrice: number;
   suggestedProfit: number;
+  totalTakeHome: number;
+  markupMultiple: number;
   actualMarginPercent: number;
   presetTiers: MarginPresetComparison[];
   currentEvaluation: CurrentPriceEvaluation | null;
@@ -104,6 +127,15 @@ export function roundUpToThousand(amount: number): number {
   return Math.ceil(amount / 1000) * 1000;
 }
 
+export function formatMultiplierLabel(multiple: number): string {
+  if (!Number.isFinite(multiple) || multiple <= 0) return "0×";
+  const rounded = Math.round(multiple * 10) / 10;
+  const formatted = Number.isInteger(rounded)
+    ? String(rounded)
+    : rounded.toFixed(1).replace(".", ",");
+  return `${formatted}×`;
+}
+
 /**
  * True Gross Margin formula: Price = HPP / (1 - margin), rounded up to nearest Rp1.000.
  */
@@ -126,6 +158,40 @@ export function evaluateMarginHealth(
   if (marginPercent < 25) return "thin";
   if (marginPercent < 50) return "healthy";
   return "strong";
+}
+
+/**
+ * Reverse calculator ("Cek Harga Jual Sendiri") showing business profit,
+ * solo-florist take-home (business profit + assembly labor), real margin, and HPP multiple.
+ */
+export function evaluateCustomSellingPrice(
+  input: CustomPriceEvaluationInput,
+): CustomPriceEvaluation {
+  const sellingPrice = Number.isFinite(input.sellingPrice)
+    ? Math.max(0, Math.round(input.sellingPrice))
+    : 0;
+  const safeHpp = Number.isFinite(input.totalHpp)
+    ? Math.max(0, Math.round(input.totalHpp))
+    : 0;
+  const safeLabor = Number.isFinite(input.laborCost)
+    ? Math.max(0, Math.round(input.laborCost))
+    : 0;
+
+  const businessProfit = sellingPrice - safeHpp;
+  const totalTakeHome = businessProfit + safeLabor;
+  const actualMarginPercent =
+    sellingPrice > 0 ? (businessProfit / sellingPrice) * 100 : 0;
+  const markupMultiple = safeHpp > 0 ? sellingPrice / safeHpp : 0;
+
+  return {
+    sellingPrice,
+    businessProfit,
+    totalTakeHome,
+    actualMarginPercent,
+    markupMultiple,
+    multiplierLabel: formatMultiplierLabel(markupMultiple),
+    health: evaluateMarginHealth(actualMarginPercent, businessProfit),
+  };
 }
 
 export function calculateBouquetPricing(input: PricingInput): PricingBreakdown {
@@ -182,6 +248,8 @@ export function calculateBouquetPricing(input: PricingInput): PricingBreakdown {
   );
   const suggestedPrice = calculateSuggestedPrice(totalHpp, targetMarginPercent);
   const suggestedProfit = Math.max(0, suggestedPrice - totalHpp);
+  const totalTakeHome = suggestedProfit + laborCost;
+  const markupMultiple = totalHpp > 0 ? suggestedPrice / totalHpp : 0;
   const actualMarginPercent =
     suggestedPrice > 0
       ? ((suggestedPrice - totalHpp) / suggestedPrice) * 100
@@ -193,11 +261,14 @@ export function calculateBouquetPricing(input: PricingInput): PricingBreakdown {
       const tierProfit = Math.max(0, tierPrice - totalHpp);
       const tierActualMargin =
         tierPrice > 0 ? ((tierPrice - totalHpp) / tierPrice) * 100 : 0;
+      const tierMultiple = totalHpp > 0 ? tierPrice / totalHpp : 0;
       return {
         marginPercent,
         suggestedPrice: tierPrice,
         profit: tierProfit,
         actualMarginPercent: tierActualMargin,
+        multiplierLabel: formatMultiplierLabel(tierMultiple),
+        totalTakeHome: tierProfit + laborCost,
       };
     },
   );
@@ -236,6 +307,8 @@ export function calculateBouquetPricing(input: PricingInput): PricingBreakdown {
     targetMarginPercent,
     suggestedPrice,
     suggestedProfit,
+    totalTakeHome,
+    markupMultiple,
     actualMarginPercent,
     presetTiers,
     currentEvaluation,

@@ -75,7 +75,7 @@ const qtyFormatter = new Intl.NumberFormat("id-ID", {
 
 export function roundQty(n: number): number {
   if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 100) / 100;
+  return Math.round(n * 10000) / 10000;
 }
 
 export function formatQty(n: number): string {

@@ -37,6 +37,7 @@ type DashboardBentoProps = {
   receiptCount: number;
   orderNetProfit: number;
   doneOrderCount: number;
+  totalWasteCost?: number;
   recentReceipts: BentoReceiptItem[];
   stockPreview: BentoStockItem[];
 };
@@ -48,6 +49,7 @@ export function DashboardBento({
   receiptCount,
   orderNetProfit,
   doneOrderCount,
+  totalWasteCost = 0,
   recentReceipts,
   stockPreview,
 }: DashboardBentoProps) {
@@ -110,6 +112,11 @@ export function DashboardBento({
             >
               <SpringNumber value={orderNetProfit} />
             </p>
+            {totalWasteCost > 0 && (
+              <p className="mt-1 truncate text-[10px] font-medium text-muted-plum tabular-nums">
+                Bahan rusak −{formatIDR(totalWasteCost)}
+              </p>
+            )}
           </Link>
         </m.div>
       </m.section>

@@ -43,7 +43,7 @@ const INDO_SHORT_MONTHS = [
 
 export function roundFifoQty(n: number): number {
   if (!Number.isFinite(n)) return 0;
-  return Math.round(n * 100) / 100;
+  return Math.round(n * 10000) / 10000;
 }
 
 export function getTodayWibDate(now: Date = new Date()): string {

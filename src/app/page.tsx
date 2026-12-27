@@ -9,7 +9,13 @@ import { LogoutButton } from "@/components/LogoutButton";
 import { PersonalHeroCard } from "@/components/PersonalHeroCard";
 import { ThemeStudioTrigger } from "@/components/ThemeStudioTrigger";
 import { getDb } from "@/db";
-import { budgets, inventoryItems, orders, receipts } from "@/db/schema";
+import {
+  budgets,
+  inventoryItems,
+  materialWasteLogs,
+  orders,
+  receipts,
+} from "@/db/schema";
 import { formatIDR, formatShortWibDate, getWibGreeting } from "@/lib/format";
 import { syncInventoryFromReceiptsIfEmpty } from "@/lib/inventory";
 import {
@@ -26,46 +32,58 @@ export default async function DashboardPage() {
 
   await syncInventoryFromReceiptsIfEmpty();
 
-  const [profile, activeBudgetRows, activeOrders, stockPreview] =
-    await Promise.all([
-      getOrCreateProfile(),
-      db
-        .select()
-        .from(budgets)
-        .where(eq(budgets.isActive, true))
-        .orderBy(desc(budgets.id))
-        .limit(1),
-      db
-        .select({
-          sellingPrice: orders.sellingPrice,
-          estimatedCogs: orders.estimatedCogs,
-          status: orders.status,
-          pickupDate: orders.pickupDate,
-          dpAmount: orders.dpAmount,
-          paymentStatus: orders.paymentStatus,
-        })
-        .from(orders)
-        .where(ne(orders.status, "cancelled")),
-      db
-        .select({
-          id: inventoryItems.id,
-          name: inventoryItems.name,
-          category: inventoryItems.category,
-          unit: inventoryItems.unit,
-          stockQty: inventoryItems.stockQty,
-          minStock: inventoryItems.minStock,
-          unitPrice: inventoryItems.unitPrice,
-        })
-        .from(inventoryItems)
-        .orderBy(
-          asc(
-            sql`CASE WHEN ${inventoryItems.stockQty} <= ${inventoryItems.minStock} THEN 0 ELSE 1 END`,
-          ),
-          asc(inventoryItems.stockQty),
-          desc(inventoryItems.updatedAt),
-        )
-        .limit(5),
-    ]);
+  const [
+    profile,
+    activeBudgetRows,
+    activeOrders,
+    stockPreview,
+    totalWasteCost,
+  ] = await Promise.all([
+    getOrCreateProfile(),
+    db
+      .select()
+      .from(budgets)
+      .where(eq(budgets.isActive, true))
+      .orderBy(desc(budgets.id))
+      .limit(1),
+    db
+      .select({
+        sellingPrice: orders.sellingPrice,
+        estimatedCogs: orders.estimatedCogs,
+        status: orders.status,
+        pickupDate: orders.pickupDate,
+        dpAmount: orders.dpAmount,
+        paymentStatus: orders.paymentStatus,
+      })
+      .from(orders)
+      .where(ne(orders.status, "cancelled")),
+    db
+      .select({
+        id: inventoryItems.id,
+        name: inventoryItems.name,
+        category: inventoryItems.category,
+        unit: inventoryItems.unit,
+        stockQty: inventoryItems.stockQty,
+        minStock: inventoryItems.minStock,
+        unitPrice: inventoryItems.unitPrice,
+      })
+      .from(inventoryItems)
+      .orderBy(
+        asc(
+          sql`CASE WHEN ${inventoryItems.stockQty} <= ${inventoryItems.minStock} THEN 0 ELSE 1 END`,
+        ),
+        asc(inventoryItems.stockQty),
+        desc(inventoryItems.updatedAt),
+      )
+      .limit(5),
+    db
+      .select({
+        total: sql<number>`coalesce(sum(${materialWasteLogs.fifoCost}), 0)::int`,
+      })
+      .from(materialWasteLogs)
+      .then((rows) => Number(rows[0]?.total ?? 0))
+      .catch(() => 0),
+  ]);
 
   const budget =
     activeBudgetRows[0] ??
@@ -106,10 +124,11 @@ export default async function DashboardPage() {
     0,
   );
   const doneOrders = activeOrders.filter((order) => order.status === "done");
-  const orderNetProfit = doneOrders.reduce(
+  const orderGrossProfit = doneOrders.reduce(
     (sum, order) => sum + (order.sellingPrice - order.estimatedCogs),
     0,
   );
+  const netProfit = orderGrossProfit - totalWasteCost;
   const doneOrderCount = doneOrders.length;
 
   const now = new Date();
@@ -269,8 +288,9 @@ export default async function DashboardPage() {
       <DashboardBento
         totalSpent={totalSpent}
         receiptCount={receiptCount}
-        orderNetProfit={orderNetProfit}
+        orderNetProfit={netProfit}
         doneOrderCount={doneOrderCount}
+        totalWasteCost={totalWasteCost}
         recentReceipts={recentReceipts}
         stockPreview={stockPreview}
       />

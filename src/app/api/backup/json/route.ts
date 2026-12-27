@@ -9,6 +9,7 @@ import {
   inventoryBatches,
   inventoryCategories,
   inventoryItems,
+  materialWasteLogs,
   orderMaterialUsages,
   orders,
   profileSettings,
@@ -41,6 +42,7 @@ export async function GET(request: NextRequest) {
       inventoryCategoriesRows,
       inventoryItemsRows,
       inventoryBatchesRows,
+      materialWasteLogsRows,
       bouquetRecipesRows,
       bouquetRecipeItemsRows,
       ordersRows,
@@ -58,6 +60,11 @@ export async function GET(request: NextRequest) {
         .orderBy(asc(inventoryCategories.id)),
       db.select().from(inventoryItems).orderBy(asc(inventoryItems.id)),
       db.select().from(inventoryBatches).orderBy(asc(inventoryBatches.id)),
+      db
+        .select()
+        .from(materialWasteLogs)
+        .orderBy(asc(materialWasteLogs.id))
+        .catch(() => []),
       db.select().from(bouquetRecipes).orderBy(asc(bouquetRecipes.id)),
       db.select().from(bouquetRecipeItems).orderBy(asc(bouquetRecipeItems.id)),
       db.select().from(orders).orderBy(asc(orders.id)),
@@ -99,6 +106,7 @@ export async function GET(request: NextRequest) {
         inventoryCategories: inventoryCategoriesRows,
         inventoryItems: inventoryItemsRows,
         inventoryBatches: inventoryBatchesRows,
+        materialWasteLogs: materialWasteLogsRows,
         bouquetRecipes: bouquetRecipesRows,
         bouquetRecipeItems: bouquetRecipeItemsRows,
         orders: ordersRows,

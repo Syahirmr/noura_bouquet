@@ -152,6 +152,28 @@ export const inventoryBatches = pgTable(
   ],
 );
 
+export const materialWasteLogs = pgTable(
+  "material_waste_logs",
+  {
+    id: serial("id").primaryKey(),
+    inventoryItemId: integer("inventory_item_id").references(
+      () => inventoryItems.id,
+      { onDelete: "set null" },
+    ),
+    itemName: text("item_name").notNull(),
+    unit: text("unit").notNull(),
+    qty: doublePrecision("qty").notNull(),
+    fifoCost: integer("fifo_cost").notNull(),
+    allocations: text("allocations"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    index("material_waste_logs_created_idx").on(table.createdAt),
+    index("material_waste_logs_item_idx").on(table.inventoryItemId),
+  ],
+);
+
 export const bouquetRecipes = pgTable("bouquet_recipes", {
   id: serial("id").primaryKey(),
   name: text("name").notNull().unique(),
@@ -317,6 +339,9 @@ export type NewInventoryItem = typeof inventoryItems.$inferInsert;
 
 export type InventoryBatch = typeof inventoryBatches.$inferSelect;
 export type NewInventoryBatch = typeof inventoryBatches.$inferInsert;
+
+export type MaterialWasteLog = typeof materialWasteLogs.$inferSelect;
+export type NewMaterialWasteLog = typeof materialWasteLogs.$inferInsert;
 
 export type BouquetRecipe = typeof bouquetRecipes.$inferSelect;
 export type NewBouquetRecipe = typeof bouquetRecipes.$inferInsert;
