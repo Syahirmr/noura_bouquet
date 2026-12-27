@@ -94,7 +94,11 @@ export function DashboardBento({
           >
             <div
               aria-hidden="true"
-              className="absolute inset-x-5 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent via-profit-text/35 to-transparent"
+              className={`absolute inset-x-5 top-0 h-[2px] rounded-full bg-gradient-to-r from-transparent ${
+                orderNetProfit < 0
+                  ? "via-danger-text/45"
+                  : "via-profit-text/35"
+              } to-transparent`}
             />
             <div className="mb-3 flex items-center justify-between">
               <BloomProfitEmblem className="h-8 w-8" />

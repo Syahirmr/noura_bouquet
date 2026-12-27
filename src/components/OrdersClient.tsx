@@ -48,7 +48,11 @@ import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
 import { BillingSheet } from "./BillingSheet";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
-import { PricingCalculatorSheet } from "./PricingCalculatorSheet";
+import {
+  PricingCalculatorSheet,
+  QUICK_ORDER_DRAFT_KEY,
+  type QuickOrderDraft,
+} from "./PricingCalculatorSheet";
 import { SpringNumber } from "./SpringNumber";
 
 export type OrderStatus = "pending" | "done" | "cancelled";
@@ -223,6 +227,7 @@ export function OrdersClient({
     null,
   );
   const [pricingOpen, setPricingOpen] = useState(false);
+  const [pricingMode, setPricingMode] = useState<"recipe" | "quick">("quick");
   const [pricingRecipeId, setPricingRecipeId] = useState<number | null>(null);
   const [studioLaborRate, setStudioLaborRate] = useState(
     defaultLaborRatePerHour,
@@ -420,6 +425,45 @@ export function OrdersClient({
     setCreateOpen(true);
   };
 
+  const openOrderWithCalcDraft = useCallback(
+    (draft: QuickOrderDraft) => {
+      resetCreateForm();
+      if (draft.sellingPrice > 0) {
+        setSellingPriceStr(String(Math.round(draft.sellingPrice)));
+      }
+      if (draft.extraCost > 0) {
+        setMiscCostRows([
+          {
+            key: `calc-extra-${Date.now()}`,
+            label: "Biaya Ekstra",
+            amountStr: String(Math.round(draft.extraCost)),
+          },
+        ]);
+        setMiscRowCounter(2);
+      }
+      if (Array.isArray(draft.items) && draft.items.length > 0) {
+        const mappedLines: SelectedMaterialLine[] = [];
+        for (const entry of draft.items) {
+          const liveInv = inventoryById.get(entry.inventoryItemId);
+          if (!liveInv || entry.qty <= 0) continue;
+          mappedLines.push({
+            inventoryItemId: liveInv.id,
+            name: liveInv.name,
+            unit: liveInv.unit,
+            unitPrice: liveInv.unitPrice,
+            stockQty: liveInv.stockQty,
+            qtyStr: String(roundQty(entry.qty)),
+          });
+        }
+        setMaterialLines(mappedLines);
+      }
+      setCogsManuallyEdited(false);
+      setManualCogsStr("");
+      setCreateOpen(true);
+    },
+    [inventoryById, resetCreateForm],
+  );
+
   useEffect(() => {
     const handleOpenEvent = () => {
       resetCreateForm();
@@ -446,6 +490,26 @@ export function OrdersClient({
       params.delete("filter");
       urlDirty = true;
     }
+    if (params.get("fromCalc") === "1") {
+      try {
+        const raw = window.sessionStorage.getItem(QUICK_ORDER_DRAFT_KEY);
+        window.sessionStorage.removeItem(QUICK_ORDER_DRAFT_KEY);
+        if (raw) {
+          const parsedDraft = JSON.parse(raw) as Partial<QuickOrderDraft>;
+          openOrderWithCalcDraft({
+            sellingPrice: Number(parsedDraft.sellingPrice) || 0,
+            extraCost: Number(parsedDraft.extraCost) || 0,
+            items: Array.isArray(parsedDraft.items) ? parsedDraft.items : [],
+          });
+        }
+      } catch {
+        // Ignore malformed sessionStorage payload
+      }
+      router.replace("/orders", { scroll: false });
+      return () => {
+        window.removeEventListener("noura:open-order", handleOpenEvent);
+      };
+    }
     if (urlDirty) {
       const nextSearch = params.toString();
       const cleanUrl = nextSearch
@@ -457,7 +521,7 @@ export function OrdersClient({
     return () => {
       window.removeEventListener("noura:open-order", handleOpenEvent);
     };
-  }, [resetCreateForm]);
+  }, [resetCreateForm, openOrderWithCalcDraft, router]);
 
   const summary = useMemo(() => {
     let doneRevenue = 0;
@@ -1039,9 +1103,25 @@ export function OrdersClient({
               type="button"
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
+              onClick={() => {
+                setPricingMode("quick");
+                setPricingRecipeId(null);
+                setPricingOpen(true);
+              }}
+              aria-label="Buka Kalkulator Harga"
+              title="Kalkulator Harga"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/28 bg-white/14 text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+            >
+              <Calculator className="h-4 w-4" strokeWidth={2.1} />
+            </m.button>
+
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={SPRING_TAP}
               onClick={() => setBillingOpen(true)}
               aria-label="Buka tagihan PO dan WhatsApp"
-              className="relative inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/28 bg-white/14 px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+              className="relative inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/28 bg-white/14 px-3 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
             >
               <Receipt className="h-3.5 w-3.5" strokeWidth={2.2} />
               Tagihan
@@ -1642,6 +1722,7 @@ export function OrdersClient({
                           type="button"
                           onClick={() => {
                             setRecipesModalOpen(false);
+                            setPricingMode("recipe");
                             setPricingRecipeId(recipe.id);
                             setPricingOpen(true);
                           }}
@@ -2527,11 +2608,12 @@ export function OrdersClient({
         defaultLaborRatePerHour={studioLaborRate}
         defaultOverheadPercent={studioOverhead}
         initialRecipeId={pricingRecipeId}
-        initialMode="recipe"
+        initialMode={pricingMode}
         onStudioDefaultsUpdated={(defaults) => {
           setStudioLaborRate(defaults.defaultLaborRatePerHour);
           setStudioOverhead(defaults.defaultOverheadPercent);
         }}
+        onStartCustomOrder={openOrderWithCalcDraft}
       />
 
       {/* 1-Tap WhatsApp Billing Sheet */}

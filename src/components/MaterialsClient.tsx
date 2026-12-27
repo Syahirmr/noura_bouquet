@@ -9,11 +9,14 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  History,
   Layers,
   Loader2,
   Package,
   Pencil,
   Plus,
+  RotateCcw,
+  Scissors,
   Search,
   Settings2,
   Trash2,
@@ -39,12 +42,12 @@ import {
 } from "@/lib/inventory";
 import {
   calculateBouquetPricing,
-  clampWastePercent,
   type MarginHealthStatus,
 } from "@/lib/pricing-utils";
 import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
+import { MaterialWasteModal } from "./MaterialWasteModal";
 import { PricingCalculatorSheet } from "./PricingCalculatorSheet";
 
 export type InventoryCategoryDTO = {
@@ -76,7 +79,16 @@ type StatusFilterMode = "fifo" | "low" | "newest" | "most";
 type PageSizeOption = 10 | 20 | 50 | "all";
 type MaterialsTab = "stock" | "recipes";
 
-const WASTE_CHIPS = [0, 5, 10, 15] as const;
+type WasteLogDTO = {
+  id: number;
+  inventoryItemId: number | null;
+  itemName: string;
+  unit: string;
+  qty: number;
+  fifoCost: number;
+  notes: string | null;
+  createdAt: string;
+};
 
 const RECIPE_HEALTH_META: Record<
   MarginHealthStatus,
@@ -87,6 +99,18 @@ const RECIPE_HEALTH_META: Record<
   healthy: { label: "Sehat", className: "bg-profit-bg text-profit-text" },
   strong: { label: "Mantap", className: "bg-profit-bg text-profit-text" },
 };
+
+function formatWasteTimestampWib(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return iso;
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(dt);
+}
 
 const STATUS_MODES: { id: StatusFilterMode; label: string }[] = [
   { id: "fifo", label: "Terlama (FIFO)" },
@@ -160,6 +184,82 @@ export function MaterialsClient({
   const [calcOpen, setCalcOpen] = useState(false);
   const [calcMode, setCalcMode] = useState<"recipe" | "quick">("quick");
   const [calcRecipeId, setCalcRecipeId] = useState<number | null>(null);
+
+  // Material Waste Modal & Undo History state
+  const [wasteTarget, setWasteTarget] = useState<InventoryItemDTO | null>(null);
+  const [wasteHistoryOpen, setWasteHistoryOpen] = useState(false);
+  const [wasteLogs, setWasteLogs] = useState<WasteLogDTO[]>([]);
+  const [monthWasteCost, setMonthWasteCost] = useState(0);
+  const [totalWasteCost, setTotalWasteCost] = useState(0);
+  const [wasteLoading, setWasteLoading] = useState(false);
+  const [undoingWasteId, setUndoingWasteId] = useState<number | null>(null);
+  const [wasteHistoryError, setWasteHistoryError] = useState<string | null>(
+    null,
+  );
+
+  const loadWasteHistory = async () => {
+    setWasteLoading(true);
+    setWasteHistoryError(null);
+    try {
+      const res = await fetch("/api/inventory/waste?limit=30", {
+        cache: "no-store",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        logs?: WasteLogDTO[];
+        totalWasteCost?: number;
+        monthWasteCost?: number;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.logs) {
+        setWasteHistoryError(
+          data?.error ?? "Gagal memuat riwayat bahan rusak.",
+        );
+        return;
+      }
+      setWasteLogs(data.logs);
+      setTotalWasteCost(data.totalWasteCost ?? 0);
+      setMonthWasteCost(data.monthWasteCost ?? 0);
+    } catch {
+      setWasteHistoryError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setWasteLoading(false);
+    }
+  };
+
+  const handleOpenWasteHistory = () => {
+    setWasteHistoryOpen(true);
+    void loadWasteHistory();
+  };
+
+  const handleUndoWasteLog = async (logId: number) => {
+    if (undoingWasteId !== null) return;
+    setUndoingWasteId(logId);
+    setWasteHistoryError(null);
+    try {
+      const res = await fetch(`/api/inventory/waste/${logId}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string;
+      } | null;
+
+      if (!res.ok || !data?.ok) {
+        setWasteHistoryError(
+          data?.error ?? "Gagal membatalkan catatan bahan rusak.",
+        );
+        return;
+      }
+
+      await loadWasteHistory();
+      router.refresh();
+    } catch {
+      setWasteHistoryError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setUndoingWasteId(null);
+    }
+  };
 
   useEffect(() => {
     setRecipeList(recipes);
@@ -257,7 +357,6 @@ export function MaterialsClient({
   const [cTotalStr, setCTotalStr] = useState("");
   const [cUnitPriceStr, setCUnitPriceStr] = useState("");
   const [cUnitPriceManual, setCUnitPriceManual] = useState(false);
-  const [cWasteStr, setCWasteStr] = useState("0");
   const [cPurchasedDate, setCPurchasedDate] = useState(todayWib);
   const [cNotes, setCNotes] = useState("");
   const [cSaving, setCSaving] = useState(false);
@@ -272,7 +371,6 @@ export function MaterialsClient({
   const [eMinStockStr, setEMinStockStr] = useState("5");
   const [eTotalStr, setETotalStr] = useState("0");
   const [eUnitPriceStr, setEUnitPriceStr] = useState("0");
-  const [eWasteStr, setEWasteStr] = useState("0");
   const [eNotes, setENotes] = useState("");
   const [editingBatchId, setEditingBatchId] = useState<number | null>(null);
   const [batchDateDraft, setBatchDateDraft] = useState("");
@@ -299,7 +397,6 @@ export function MaterialsClient({
     setCTotalStr("");
     setCUnitPriceStr("");
     setCUnitPriceManual(false);
-    setCWasteStr("0");
     setCPurchasedDate(todayWib);
     setCNotes("");
     setCError(null);
@@ -314,7 +411,6 @@ export function MaterialsClient({
     setEMinStockStr(String(roundQty(item.minStock)));
     setETotalStr(String(item.lastPurchaseTotal));
     setEUnitPriceStr(String(item.unitPrice));
-    setEWasteStr(String(item.wastePercent ?? 0));
     setENotes(item.notes ?? "");
     setEditingBatchId(null);
     setBatchDateDraft("");
@@ -485,7 +581,6 @@ export function MaterialsClient({
           minStock: parseDecimalInput(cMinStockStr),
           lastPurchaseTotal: cTotalNum,
           unitPrice: cEffectiveUnitPrice,
-          wastePercent: clampWastePercent(parseIntInput(cWasteStr)),
           purchasedDate: cPurchasedDate || todayWib,
           notes: cNotes.trim() || null,
         }),
@@ -659,7 +754,6 @@ export function MaterialsClient({
           minStock: parseDecimalInput(eMinStockStr),
           lastPurchaseTotal: parseIntInput(eTotalStr),
           unitPrice: parseIntInput(eUnitPriceStr),
-          wastePercent: clampWastePercent(parseIntInput(eWasteStr)),
           notes: eNotes.trim() || null,
         }),
       });
@@ -1104,6 +1198,18 @@ export function MaterialsClient({
           <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
           Kategori
         </m.button>
+
+        <m.button
+          type="button"
+          whileTap={{ scale: 0.95 }}
+          transition={SPRING_TAP}
+          onClick={handleOpenWasteHistory}
+          aria-label="Lihat riwayat bahan rusak"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-danger-text/20 bg-danger-bg/65 px-3 text-xs font-semibold text-danger-text"
+        >
+          <History className="h-3.5 w-3.5" strokeWidth={2} />
+          Riwayat Rusak
+        </m.button>
       </div>
 
       {/* Stock Status / Sort Pills */}
@@ -1171,13 +1277,20 @@ export function MaterialsClient({
               ).length;
 
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => openEditModal(item)}
-                  className="grid min-h-[60px] w-full grid-cols-[minmax(0,1.55fr)_0.75fr_0.95fr_0.9fr] items-center gap-1.5 px-3.5 py-2.5 text-left transition-colors active:bg-pale-pink/35"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openEditModal(item);
+                    }
+                  }}
+                  className="grid min-h-[60px] w-full cursor-pointer grid-cols-[minmax(0,1.55fr)_0.75fr_0.95fr_0.9fr] items-center gap-1.5 px-3.5 py-2.5 text-left transition-colors active:bg-pale-pink/35"
                 >
-                  {/* Col 1: Bahan + dynamic category label + oldest FIFO batch cue + alert badge */}
+                  {/* Col 1: Bahan + dynamic category label + oldest FIFO batch cue + alert badge + Catat Rusak */}
                   <div className="min-w-0 pr-1">
                     <p className="truncate text-xs font-semibold text-burgundy-dark">
                       {item.name}
@@ -1196,11 +1309,6 @@ export function MaterialsClient({
                           {activeBatchCount} kloter
                         </span>
                       )}
-                      {item.wastePercent > 0 && (
-                        <span className="rounded-full bg-amber-100/90 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800 tabular-nums">
-                          Susut {item.wastePercent}%
-                        </span>
-                      )}
                       {isEmpty ? (
                         <span className="rounded-full bg-danger-bg px-1.5 py-0.5 text-[9.5px] font-semibold text-danger-text">
                           Habis
@@ -1210,6 +1318,20 @@ export function MaterialsClient({
                           Menipis
                         </span>
                       ) : null}
+                      {!isEmpty && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setWasteTarget(item);
+                          }}
+                          aria-label={`Catat rusak untuk ${item.name}`}
+                          className="inline-flex items-center gap-0.5 rounded-full border border-danger-text/20 bg-danger-bg/65 px-1.5 py-0.5 text-[9.5px] font-semibold text-danger-text transition-colors hover:bg-danger-bg"
+                        >
+                          <Scissors className="h-2.5 w-2.5" strokeWidth={2.2} />
+                          Rusak
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -1240,7 +1362,7 @@ export function MaterialsClient({
                   <p className="truncate text-right text-[11px] font-bold text-burgundy tabular-nums">
                     {formatIDR(item.unitPrice)}
                   </p>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -1514,9 +1636,25 @@ export function MaterialsClient({
                 })}
               </div>
 
-              <p className="mt-2 text-[10.5px] text-muted-plum">
-                Pengurangan otomatis memotong kloter paling lama.
-              </p>
+              <div className="mt-2 flex items-center justify-between gap-2">
+                <p className="text-[10.5px] text-muted-plum">
+                  Pengurangan otomatis memotong kloter paling lama.
+                </p>
+                {editingItem.stockQty > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = editingItem;
+                      setEditingItem(null);
+                      setWasteTarget(target);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-text/20 bg-danger-bg/70 px-2.5 py-1 text-[10.5px] font-semibold text-danger-text"
+                  >
+                    <Scissors className="h-3 w-3" strokeWidth={2} />
+                    Catat Rusak
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* Active FIFO Batches + Inline + Restock Section */}
@@ -1915,58 +2053,6 @@ export function MaterialsClient({
                 </div>
               </div>
 
-              {/* Optional Susut Bahan (%) in Edit Modal */}
-              <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="edit-inv-waste"
-                    className="text-xs font-semibold text-burgundy-dark"
-                  >
-                    Susut Bahan (%) · Opsional
-                  </label>
-                  <span className="font-mono text-[11px] font-semibold text-muted-plum tabular-nums">
-                    {clampWastePercent(parseIntInput(eWasteStr))}%
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <div className="flex flex-1 items-center gap-1">
-                    {WASTE_CHIPS.map((pct) => {
-                      const active =
-                        clampWastePercent(parseIntInput(eWasteStr)) === pct;
-                      return (
-                        <button
-                          key={pct}
-                          type="button"
-                          onClick={() => setEWasteStr(String(pct))}
-                          className={`min-h-[36px] flex-1 rounded-xl border text-[11px] font-semibold tabular-nums transition-colors ${
-                            active
-                              ? "border-burgundy bg-pale-pink/60 text-burgundy"
-                              : "border-pale-pink bg-card-white text-muted-plum"
-                          }`}
-                        >
-                          {pct}%
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <input
-                    id="edit-inv-waste"
-                    type="text"
-                    inputMode="numeric"
-                    value={eWasteStr}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/[^\d]/g, "");
-                      setEWasteStr(digits.slice(0, 2));
-                    }}
-                    placeholder="0"
-                    className="h-[36px] w-16 rounded-xl border border-pale-pink bg-blush-canvas/80 px-2 text-center text-xs font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
-                  />
-                </div>
-                <p className="mt-1 text-[10.5px] leading-snug text-muted-plum">
-                  0% untuk kertas/pita, 5–15% untuk bunga segar
-                </p>
-              </div>
-
               <div>
                 <label
                   htmlFor="edit-inv-notes"
@@ -2254,58 +2340,6 @@ export function MaterialsClient({
             </p>
           </div>
 
-          {/* Optional Susut Bahan (%) in Add Modal */}
-          <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label
-                htmlFor="add-inv-waste"
-                className="text-xs font-semibold text-burgundy-dark"
-              >
-                Susut Bahan (%) · Opsional
-              </label>
-              <span className="font-mono text-[11px] font-semibold text-muted-plum tabular-nums">
-                {clampWastePercent(parseIntInput(cWasteStr))}%
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="flex flex-1 items-center gap-1">
-                {WASTE_CHIPS.map((pct) => {
-                  const active =
-                    clampWastePercent(parseIntInput(cWasteStr)) === pct;
-                  return (
-                    <button
-                      key={pct}
-                      type="button"
-                      onClick={() => setCWasteStr(String(pct))}
-                      className={`min-h-[36px] flex-1 rounded-xl border text-[11px] font-semibold tabular-nums transition-colors ${
-                        active
-                          ? "border-burgundy bg-pale-pink/60 text-burgundy"
-                          : "border-pale-pink bg-card-white text-muted-plum"
-                      }`}
-                    >
-                      {pct}%
-                    </button>
-                  );
-                })}
-              </div>
-              <input
-                id="add-inv-waste"
-                type="text"
-                inputMode="numeric"
-                value={cWasteStr}
-                onChange={(e) => {
-                  const digits = e.target.value.replace(/[^\d]/g, "");
-                  setCWasteStr(digits.slice(0, 2));
-                }}
-                placeholder="0"
-                className="h-[36px] w-16 rounded-xl border border-pale-pink bg-blush-canvas/80 px-2 text-center text-xs font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
-              />
-            </div>
-            <p className="mt-1 text-[10.5px] leading-snug text-muted-plum">
-              0% untuk kertas/pita, 5–15% untuk bunga segar
-            </p>
-          </div>
-
           <div>
             <label
               htmlFor="add-inv-notes"
@@ -2366,6 +2400,116 @@ export function MaterialsClient({
           setStudioOverhead(defaults.defaultOverheadPercent);
         }}
       />
+
+      {/* Catat Bahan Rusak Modal */}
+      <MaterialWasteModal
+        open={wasteTarget !== null}
+        onClose={() => setWasteTarget(null)}
+        material={wasteTarget}
+      />
+
+      {/* Riwayat Bahan Rusak & 1-Tap Undo Modal */}
+      <CenterModal
+        open={wasteHistoryOpen}
+        onClose={() => {
+          setWasteHistoryOpen(false);
+          setWasteHistoryError(null);
+        }}
+        title="Riwayat Bahan Rusak"
+        subtitle="Otomatis terhitung ke Laba Bersih · bisa dibatalkan jika salah catat"
+      >
+        <div className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-danger-text/15 bg-danger-bg/60 p-3">
+            <div>
+              <p className="text-[10px] font-medium text-muted-plum">
+                Rusak Bulan Ini
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-danger-text tabular-nums">
+                −{formatIDR(monthWasteCost)}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[10px] font-medium text-muted-plum">
+                Total Akumulasi
+              </p>
+              <p className="mt-0.5 text-sm font-bold text-burgundy-dark tabular-nums">
+                −{formatIDR(totalWasteCost)}
+              </p>
+            </div>
+          </div>
+
+          {wasteHistoryError && (
+            <p className="rounded-2xl bg-danger-bg px-3.5 py-2 text-xs font-medium text-danger-text">
+              {wasteHistoryError}
+            </p>
+          )}
+
+          {wasteLoading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-plum">
+              <Loader2 className="h-4 w-4 animate-spin text-burgundy" />
+              Memuat riwayat...
+            </div>
+          ) : wasteLogs.length === 0 ? (
+            <div className="rounded-2xl border border-pale-pink bg-blush-canvas/70 p-6 text-center">
+              <p className="font-serif text-lg font-semibold text-burgundy-dark">
+                Belum ada catatan bahan rusak
+              </p>
+              <p className="mt-1 text-xs text-muted-plum">
+                Gunakan tombol &ldquo;Rusak&rdquo; pada bahan yang sobek/patah
+                agar stok dan laba tetap akurat.
+              </p>
+            </div>
+          ) : (
+            <ul className="space-y-2">
+              {wasteLogs.map((log) => {
+                const isUndoing = undoingWasteId === log.id;
+                return (
+                  <li
+                    key={log.id}
+                    className="rounded-2xl border border-pale-pink/85 bg-blush-canvas/75 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-bold text-burgundy-dark">
+                          {log.itemName}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted-plum tabular-nums">
+                          {formatQty(log.qty)} {log.unit} ·{" "}
+                          {formatWasteTimestampWib(log.createdAt)}
+                        </p>
+                        {log.notes && (
+                          <p className="mt-1 text-[11px] italic text-burgundy-dark/80">
+                            &ldquo;{log.notes}&rdquo;
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex shrink-0 flex-col items-end gap-1.5">
+                        <span className="text-xs font-bold text-danger-text tabular-nums">
+                          −{formatIDR(log.fifoCost)}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={undoingWasteId !== null}
+                          onClick={() => void handleUndoWasteLog(log.id)}
+                          className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-pale-pink bg-card-white px-2.5 text-[10.5px] font-semibold text-burgundy transition-colors active:bg-pale-pink/40 disabled:opacity-50"
+                        >
+                          {isUndoing ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RotateCcw className="h-3 w-3" strokeWidth={2.1} />
+                          )}
+                          Batalkan
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </CenterModal>
     </>
   );
 }
