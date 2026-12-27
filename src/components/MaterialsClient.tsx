@@ -3,6 +3,8 @@
 import { m } from "framer-motion";
 import {
   AlertTriangle,
+  BookOpen,
+  Calculator,
   Calendar,
   Check,
   ChevronLeft,
@@ -35,8 +37,15 @@ import {
   roundQty,
   type InventoryUnit,
 } from "@/lib/inventory";
+import {
+  calculateBouquetPricing,
+  clampWastePercent,
+  type MarginHealthStatus,
+} from "@/lib/pricing-utils";
+import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
+import { PricingCalculatorSheet } from "./PricingCalculatorSheet";
 
 export type InventoryCategoryDTO = {
   id: number;
@@ -54,6 +63,7 @@ export type InventoryItemDTO = {
   minStock: number;
   unitPrice: number;
   lastPurchaseTotal: number;
+  wastePercent: number;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -64,6 +74,19 @@ export type InventoryItemDTO = {
 type CategoryFilter = "all" | string;
 type StatusFilterMode = "fifo" | "low" | "newest" | "most";
 type PageSizeOption = 10 | 20 | 50 | "all";
+type MaterialsTab = "stock" | "recipes";
+
+const WASTE_CHIPS = [0, 5, 10, 15] as const;
+
+const RECIPE_HEALTH_META: Record<
+  MarginHealthStatus,
+  { label: string; className: string }
+> = {
+  loss: { label: "Rugi", className: "bg-danger-bg text-danger-text" },
+  thin: { label: "Tipis", className: "bg-amber-100 text-amber-800" },
+  healthy: { label: "Sehat", className: "bg-profit-bg text-profit-text" },
+  strong: { label: "Mantap", className: "bg-profit-bg text-profit-text" },
+};
 
 const STATUS_MODES: { id: StatusFilterMode; label: string }[] = [
   { id: "fifo", label: "Terlama (FIFO)" },
@@ -110,15 +133,51 @@ function sanitizeDecimalTyping(raw: string): string {
 type MaterialsClientProps = {
   items: InventoryItemDTO[];
   categories: InventoryCategoryDTO[];
+  recipes: RecipeWithLiveCogsDTO[];
+  defaultLaborRatePerHour: number;
+  defaultOverheadPercent: number;
   todayWib: string;
 };
 
 export function MaterialsClient({
   items,
   categories,
+  recipes,
+  defaultLaborRatePerHour,
+  defaultOverheadPercent,
   todayWib,
 }: MaterialsClientProps) {
   const router = useRouter();
+
+  const [activeTab, setActiveTab] = useState<MaterialsTab>("stock");
+  const [recipeList, setRecipeList] =
+    useState<RecipeWithLiveCogsDTO[]>(recipes);
+  const [studioLaborRate, setStudioLaborRate] = useState(
+    defaultLaborRatePerHour,
+  );
+  const [studioOverhead, setStudioOverhead] = useState(defaultOverheadPercent);
+
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [calcMode, setCalcMode] = useState<"recipe" | "quick">("quick");
+  const [calcRecipeId, setCalcRecipeId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setRecipeList(recipes);
+  }, [recipes]);
+
+  useEffect(() => {
+    setStudioLaborRate(defaultLaborRatePerHour);
+  }, [defaultLaborRatePerHour]);
+
+  useEffect(() => {
+    setStudioOverhead(defaultOverheadPercent);
+  }, [defaultOverheadPercent]);
+
+  const openCalculator = (mode: "recipe" | "quick", recipeId?: number) => {
+    setCalcMode(mode);
+    setCalcRecipeId(recipeId ?? null);
+    setCalcOpen(true);
+  };
 
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
@@ -198,6 +257,7 @@ export function MaterialsClient({
   const [cTotalStr, setCTotalStr] = useState("");
   const [cUnitPriceStr, setCUnitPriceStr] = useState("");
   const [cUnitPriceManual, setCUnitPriceManual] = useState(false);
+  const [cWasteStr, setCWasteStr] = useState("0");
   const [cPurchasedDate, setCPurchasedDate] = useState(todayWib);
   const [cNotes, setCNotes] = useState("");
   const [cSaving, setCSaving] = useState(false);
@@ -212,6 +272,7 @@ export function MaterialsClient({
   const [eMinStockStr, setEMinStockStr] = useState("5");
   const [eTotalStr, setETotalStr] = useState("0");
   const [eUnitPriceStr, setEUnitPriceStr] = useState("0");
+  const [eWasteStr, setEWasteStr] = useState("0");
   const [eNotes, setENotes] = useState("");
   const [editingBatchId, setEditingBatchId] = useState<number | null>(null);
   const [batchDateDraft, setBatchDateDraft] = useState("");
@@ -238,6 +299,7 @@ export function MaterialsClient({
     setCTotalStr("");
     setCUnitPriceStr("");
     setCUnitPriceManual(false);
+    setCWasteStr("0");
     setCPurchasedDate(todayWib);
     setCNotes("");
     setCError(null);
@@ -252,6 +314,7 @@ export function MaterialsClient({
     setEMinStockStr(String(roundQty(item.minStock)));
     setETotalStr(String(item.lastPurchaseTotal));
     setEUnitPriceStr(String(item.unitPrice));
+    setEWasteStr(String(item.wastePercent ?? 0));
     setENotes(item.notes ?? "");
     setEditingBatchId(null);
     setBatchDateDraft("");
@@ -422,6 +485,7 @@ export function MaterialsClient({
           minStock: parseDecimalInput(cMinStockStr),
           lastPurchaseTotal: cTotalNum,
           unitPrice: cEffectiveUnitPrice,
+          wastePercent: clampWastePercent(parseIntInput(cWasteStr)),
           purchasedDate: cPurchasedDate || todayWib,
           notes: cNotes.trim() || null,
         }),
@@ -595,6 +659,7 @@ export function MaterialsClient({
           minStock: parseDecimalInput(eMinStockStr),
           lastPurchaseTotal: parseIntInput(eTotalStr),
           unitPrice: parseIntInput(eUnitPriceStr),
+          wastePercent: clampWastePercent(parseIntInput(eWasteStr)),
           notes: eNotes.trim() || null,
         }),
       });
@@ -768,21 +833,202 @@ export function MaterialsClient({
             </div>
           </div>
 
-          <m.button
-            type="button"
-            whileTap={{ scale: 0.95 }}
-            transition={SPRING_TAP}
-            onClick={() => {
-              resetCreateForm();
-              setCreateOpen(true);
-            }}
-            className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-burgundy-dark"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.3} />
-            Tambah Stok
-          </m.button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={SPRING_TAP}
+              onClick={() =>
+                openCalculator(activeTab === "recipes" ? "recipe" : "quick")
+              }
+              aria-label="Buka Kalkulator Harga & Margin"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/28 bg-white/14 px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+            >
+              <Calculator className="h-3.5 w-3.5" strokeWidth={2.2} />
+              Kalkulator
+            </m.button>
+
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={SPRING_TAP}
+              onClick={() => {
+                resetCreateForm();
+                setCreateOpen(true);
+              }}
+              className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.3} />
+              Stok
+            </m.button>
+          </div>
         </div>
       </section>
+
+      {/* Clean Top View Tabs: Stok Bahan | Resep Buket */}
+      <div className="surface-ceramic mb-3 grid grid-cols-2 gap-1.5 rounded-2xl p-1">
+        {(
+          [
+            {
+              id: "stock",
+              label: `Stok Bahan (${items.length})`,
+              icon: Package,
+            },
+            {
+              id: "recipes",
+              label: `Resep Buket (${recipeList.length})`,
+              icon: BookOpen,
+            },
+          ] as const
+        ).map((tab) => {
+          const active = activeTab === tab.id;
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold tabular-nums transition-all ${
+                active
+                  ? "btn-burgundy shadow-xs"
+                  : "text-muted-plum hover:text-burgundy-dark"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" strokeWidth={2} />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "recipes" ? (
+        <section aria-label="Daftar Resep Buket" className="space-y-2.5">
+          {recipeList.length === 0 ? (
+            <div className="surface-ceramic rounded-[26px] p-6 text-center">
+              <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-piggy-pink/55 text-burgundy">
+                <BookOpen className="h-6 w-6" strokeWidth={1.8} />
+              </span>
+              <p className="font-serif text-xl font-semibold text-burgundy-dark">
+                Belum ada resep tersimpan
+              </p>
+              <p className="mt-1 text-xs text-muted-plum">
+                Simpan resep saat mencatat order di tab Order, atau pakai
+                Simulasi Cepat untuk hitung harga buket dadakan.
+              </p>
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                transition={SPRING_TAP}
+                onClick={() => openCalculator("quick")}
+                className="btn-burgundy mt-4 inline-flex min-h-[42px] items-center gap-1.5 rounded-2xl px-4 text-xs font-semibold"
+              >
+                <Calculator className="h-4 w-4" strokeWidth={2} />
+                Buka Simulasi Cepat
+              </m.button>
+            </div>
+          ) : (
+            recipeList.map((recipe) => {
+              const sim = calculateBouquetPricing({
+                lines: recipe.items.map((it) => ({
+                  id: it.inventoryItemId,
+                  name: it.name,
+                  qty: it.qtyUsed,
+                  unitCost: it.unitPrice,
+                  wastePercent: it.wastePercent ?? 0,
+                })),
+                extraCost: recipe.miscCost,
+                laborMinutes: recipe.laborMinutes,
+                laborRatePerHour: studioLaborRate,
+                overheadPercent: recipe.overheadPercent,
+                targetMarginPercent: recipe.targetMarginPercent,
+                currentSellingPrice:
+                  recipe.defaultSellingPrice > 0
+                    ? recipe.defaultSellingPrice
+                    : null,
+              });
+              const health = sim.currentEvaluation
+                ? RECIPE_HEALTH_META[sim.currentEvaluation.health]
+                : null;
+
+              return (
+                <article
+                  key={recipe.id}
+                  className="surface-ceramic rounded-[24px] p-4"
+                >
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h2 className="truncate text-sm font-bold text-burgundy-dark">
+                          {recipe.name}
+                        </h2>
+                        {health && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${health.className}`}
+                          >
+                            {health.label}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-plum tabular-nums">
+                        <span>
+                          HPP Penuh{" "}
+                          <strong className="font-semibold text-burgundy-dark">
+                            {formatIDR(sim.totalHpp)}
+                          </strong>
+                        </span>
+                        {recipe.defaultSellingPrice > 0 ? (
+                          <span>
+                            Jual{" "}
+                            <strong className="font-semibold text-burgundy">
+                              {formatIDR(recipe.defaultSellingPrice)}
+                            </strong>
+                          </span>
+                        ) : (
+                          <span>
+                            Saran{" "}
+                            <strong className="font-semibold text-burgundy">
+                              {formatIDR(sim.suggestedPrice)}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <m.button
+                      type="button"
+                      whileTap={{ scale: 0.95 }}
+                      transition={SPRING_TAP}
+                      onClick={() => openCalculator("recipe", recipe.id)}
+                      className="btn-burgundy inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[11px] font-semibold"
+                    >
+                      <Calculator className="h-3.5 w-3.5" strokeWidth={2.1} />
+                      Hitung Harga
+                    </m.button>
+                  </div>
+
+                  {(recipe.items.length > 0 ||
+                    recipe.miscCostItems.length > 0) && (
+                    <p className="mt-2.5 border-t border-burgundy/[0.07] pt-2 text-[11px] leading-relaxed text-muted-plum tabular-nums">
+                      {[
+                        ...recipe.items.map(
+                          (it) =>
+                            `${formatQty(it.qtyUsed)} ${INVENTORY_UNIT_SHORT[it.unit]} ${it.name}`,
+                        ),
+                        ...recipe.miscCostItems.map(
+                          (mItem) =>
+                            `${mItem.label} ${formatIDR(mItem.amount)}`,
+                        ),
+                      ].join(" · ")}
+                    </p>
+                  )}
+                </article>
+              );
+            })
+          )}
+        </section>
+      ) : (
+        <>
 
       {/* Instant Search Bar */}
       <div className="surface-ceramic relative mb-3 flex items-center rounded-[22px] px-3.5">
@@ -950,6 +1196,11 @@ export function MaterialsClient({
                           {activeBatchCount} kloter
                         </span>
                       )}
+                      {item.wastePercent > 0 && (
+                        <span className="rounded-full bg-amber-100/90 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-800 tabular-nums">
+                          Susut {item.wastePercent}%
+                        </span>
+                      )}
                       {isEmpty ? (
                         <span className="rounded-full bg-danger-bg px-1.5 py-0.5 text-[9.5px] font-semibold text-danger-text">
                           Habis
@@ -1056,6 +1307,8 @@ export function MaterialsClient({
             </div>
           </div>
         </section>
+      )}
+        </>
       )}
 
       {/* Portaled Atur Kategori Stok Modal */}
@@ -1662,6 +1915,58 @@ export function MaterialsClient({
                 </div>
               </div>
 
+              {/* Optional Susut Bahan (%) in Edit Modal */}
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="edit-inv-waste"
+                    className="text-xs font-semibold text-burgundy-dark"
+                  >
+                    Susut Bahan (%) · Opsional
+                  </label>
+                  <span className="font-mono text-[11px] font-semibold text-muted-plum tabular-nums">
+                    {clampWastePercent(parseIntInput(eWasteStr))}%
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="flex flex-1 items-center gap-1">
+                    {WASTE_CHIPS.map((pct) => {
+                      const active =
+                        clampWastePercent(parseIntInput(eWasteStr)) === pct;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setEWasteStr(String(pct))}
+                          className={`min-h-[36px] flex-1 rounded-xl border text-[11px] font-semibold tabular-nums transition-colors ${
+                            active
+                              ? "border-burgundy bg-pale-pink/60 text-burgundy"
+                              : "border-pale-pink bg-card-white text-muted-plum"
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    id="edit-inv-waste"
+                    type="text"
+                    inputMode="numeric"
+                    value={eWasteStr}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/[^\d]/g, "");
+                      setEWasteStr(digits.slice(0, 2));
+                    }}
+                    placeholder="0"
+                    className="h-[36px] w-16 rounded-xl border border-pale-pink bg-blush-canvas/80 px-2 text-center text-xs font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+                  />
+                </div>
+                <p className="mt-1 text-[10.5px] leading-snug text-muted-plum">
+                  0% untuk kertas/pita, 5–15% untuk bunga segar
+                </p>
+              </div>
+
               <div>
                 <label
                   htmlFor="edit-inv-notes"
@@ -1949,6 +2254,58 @@ export function MaterialsClient({
             </p>
           </div>
 
+          {/* Optional Susut Bahan (%) in Add Modal */}
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="add-inv-waste"
+                className="text-xs font-semibold text-burgundy-dark"
+              >
+                Susut Bahan (%) · Opsional
+              </label>
+              <span className="font-mono text-[11px] font-semibold text-muted-plum tabular-nums">
+                {clampWastePercent(parseIntInput(cWasteStr))}%
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div className="flex flex-1 items-center gap-1">
+                {WASTE_CHIPS.map((pct) => {
+                  const active =
+                    clampWastePercent(parseIntInput(cWasteStr)) === pct;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setCWasteStr(String(pct))}
+                      className={`min-h-[36px] flex-1 rounded-xl border text-[11px] font-semibold tabular-nums transition-colors ${
+                        active
+                          ? "border-burgundy bg-pale-pink/60 text-burgundy"
+                          : "border-pale-pink bg-card-white text-muted-plum"
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                id="add-inv-waste"
+                type="text"
+                inputMode="numeric"
+                value={cWasteStr}
+                onChange={(e) => {
+                  const digits = e.target.value.replace(/[^\d]/g, "");
+                  setCWasteStr(digits.slice(0, 2));
+                }}
+                placeholder="0"
+                className="h-[36px] w-16 rounded-xl border border-pale-pink bg-blush-canvas/80 px-2 text-center text-xs font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+              />
+            </div>
+            <p className="mt-1 text-[10.5px] leading-snug text-muted-plum">
+              0% untuk kertas/pita, 5–15% untuk bunga segar
+            </p>
+          </div>
+
           <div>
             <label
               htmlFor="add-inv-notes"
@@ -1989,6 +2346,26 @@ export function MaterialsClient({
           </m.button>
         </form>
       </CenterModal>
+
+      <PricingCalculatorSheet
+        isOpen={calcOpen}
+        onClose={() => setCalcOpen(false)}
+        recipes={recipeList}
+        materials={items}
+        defaultLaborRatePerHour={studioLaborRate}
+        defaultOverheadPercent={studioOverhead}
+        initialRecipeId={calcRecipeId}
+        initialMode={calcMode}
+        onRecipeUpdated={(updated) => {
+          setRecipeList((prev) =>
+            prev.map((r) => (r.id === updated.id ? updated : r)),
+          );
+        }}
+        onStudioDefaultsUpdated={(defaults) => {
+          setStudioLaborRate(defaults.defaultLaborRatePerHour);
+          setStudioOverhead(defaults.defaultOverheadPercent);
+        }}
+      />
     </>
   );
 }

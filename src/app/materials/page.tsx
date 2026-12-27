@@ -7,13 +7,17 @@ import {
 } from "@/components/MaterialsClient";
 import { getTodayWibDate } from "@/lib/fifo";
 import { getInventoryWithBatches, getOrSeedCategories } from "@/lib/inventory";
+import { getOrCreateProfile } from "@/lib/profile";
+import { getRecipesWithLiveCogs } from "@/lib/recipes";
 
 export const dynamic = "force-dynamic";
 
 export default async function MaterialsPage() {
-  const [categoryRows, itemRows] = await Promise.all([
+  const [categoryRows, itemRows, savedRecipes, profile] = await Promise.all([
     getOrSeedCategories(),
     getInventoryWithBatches(),
+    getRecipesWithLiveCogs(),
+    getOrCreateProfile(),
   ]);
 
   const categories: InventoryCategoryDTO[] = categoryRows.map((c) => ({
@@ -32,6 +36,7 @@ export default async function MaterialsPage() {
     minStock: row.minStock,
     unitPrice: row.unitPrice,
     lastPurchaseTotal: row.lastPurchaseTotal,
+    wastePercent: row.wastePercent ?? 0,
     notes: row.notes,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -58,6 +63,9 @@ export default async function MaterialsPage() {
       <MaterialsClient
         items={items}
         categories={categories}
+        recipes={savedRecipes}
+        defaultLaborRatePerHour={profile.defaultLaborRatePerHour}
+        defaultOverheadPercent={profile.defaultOverheadPercent}
         todayWib={todayWib}
       />
     </AppShell>

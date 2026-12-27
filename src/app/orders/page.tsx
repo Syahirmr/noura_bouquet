@@ -11,6 +11,7 @@ import { getDb } from "@/db";
 import { orderMaterialUsages, orders } from "@/db/schema";
 import { getTodayWibDate } from "@/lib/fifo";
 import { getInventoryWithBatches, roundQty } from "@/lib/inventory";
+import { getOrCreateProfile } from "@/lib/profile";
 import {
   getRecipesWithLiveCogs,
   normalizeMiscCostForRead,
@@ -20,18 +21,20 @@ export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
   const db = getDb();
-  const [allInventory, allOrders, allUsages, savedRecipes] = await Promise.all([
-    getInventoryWithBatches(),
-    db
-      .select()
-      .from(orders)
-      .orderBy(desc(orders.orderDate), desc(orders.id)),
-    db
-      .select()
-      .from(orderMaterialUsages)
-      .orderBy(asc(orderMaterialUsages.id)),
-    getRecipesWithLiveCogs(),
-  ]);
+  const [allInventory, allOrders, allUsages, savedRecipes, profile] =
+    await Promise.all([
+      getInventoryWithBatches(),
+      db
+        .select()
+        .from(orders)
+        .orderBy(desc(orders.orderDate), desc(orders.id)),
+      db
+        .select()
+        .from(orderMaterialUsages)
+        .orderBy(asc(orderMaterialUsages.id)),
+      getRecipesWithLiveCogs(),
+      getOrCreateProfile(),
+    ]);
 
   const usagesByOrder = new Map<number, OrderUsageDTO[]>();
   for (const usage of allUsages) {
@@ -75,6 +78,7 @@ export default async function OrdersPage() {
     unit: inv.unit,
     stockQty: roundQty(inv.stockQty),
     unitPrice: inv.unitPrice,
+    wastePercent: inv.wastePercent ?? 0,
     batches: inv.batches,
     oldestBatchDate: inv.oldestBatchDate,
   }));
@@ -99,6 +103,8 @@ export default async function OrdersPage() {
         orders={orderDTOs}
         inventoryOptions={inventoryOptions}
         recipes={savedRecipes}
+        defaultLaborRatePerHour={profile.defaultLaborRatePerHour}
+        defaultOverheadPercent={profile.defaultOverheadPercent}
         todayWib={todayWib}
       />
     </AppShell>

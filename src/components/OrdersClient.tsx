@@ -4,6 +4,7 @@ import { AnimatePresence, m } from "framer-motion";
 import {
   AlertTriangle,
   BookOpen,
+  Calculator,
   Check,
   ChevronDown,
   ClipboardList,
@@ -32,6 +33,7 @@ import {
 import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
+import { PricingCalculatorSheet } from "./PricingCalculatorSheet";
 import { SpringNumber } from "./SpringNumber";
 
 export type OrderStatus = "pending" | "done" | "cancelled";
@@ -69,6 +71,7 @@ export type InventoryOptionDTO = {
   unit: InventoryUnit;
   stockQty: number;
   unitPrice: number;
+  wastePercent: number;
   batches: InventoryBatchDTO[];
   oldestBatchDate: string | null;
 };
@@ -77,6 +80,8 @@ type OrdersClientProps = {
   orders: OrderDTO[];
   inventoryOptions: InventoryOptionDTO[];
   recipes: RecipeWithLiveCogsDTO[];
+  defaultLaborRatePerHour: number;
+  defaultOverheadPercent: number;
   todayWib: string;
 };
 
@@ -162,9 +167,25 @@ export function OrdersClient({
   orders,
   inventoryOptions,
   recipes,
+  defaultLaborRatePerHour,
+  defaultOverheadPercent,
   todayWib,
 }: OrdersClientProps) {
   const router = useRouter();
+  const [pricingOpen, setPricingOpen] = useState(false);
+  const [pricingRecipeId, setPricingRecipeId] = useState<number | null>(null);
+  const [studioLaborRate, setStudioLaborRate] = useState(
+    defaultLaborRatePerHour,
+  );
+  const [studioOverhead, setStudioOverhead] = useState(defaultOverheadPercent);
+
+  useEffect(() => {
+    setStudioLaborRate(defaultLaborRatePerHour);
+  }, [defaultLaborRatePerHour]);
+
+  useEffect(() => {
+    setStudioOverhead(defaultOverheadPercent);
+  }, [defaultOverheadPercent]);
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
@@ -1126,6 +1147,18 @@ export function OrdersClient({
                       <div className="flex shrink-0 items-center gap-1.5">
                         <button
                           type="button"
+                          onClick={() => {
+                            setRecipesModalOpen(false);
+                            setPricingRecipeId(recipe.id);
+                            setPricingOpen(true);
+                          }}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-rose-gold/55 bg-card-white px-2.5 text-[11px] font-semibold text-burgundy"
+                        >
+                          <Calculator className="h-3 w-3" strokeWidth={2.1} />
+                          Hitung
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => openOrderWithRecipe(recipe)}
                           className="min-h-[34px] rounded-full bg-burgundy px-3 text-[11px] font-semibold text-blush-canvas"
                         >
@@ -1742,6 +1775,21 @@ export function OrdersClient({
           </m.button>
         </form>
       </CenterModal>
+
+      <PricingCalculatorSheet
+        isOpen={pricingOpen}
+        onClose={() => setPricingOpen(false)}
+        recipes={recipes}
+        materials={inventoryOptions}
+        defaultLaborRatePerHour={studioLaborRate}
+        defaultOverheadPercent={studioOverhead}
+        initialRecipeId={pricingRecipeId}
+        initialMode="recipe"
+        onStudioDefaultsUpdated={(defaults) => {
+          setStudioLaborRate(defaults.defaultLaborRatePerHour);
+          setStudioOverhead(defaults.defaultOverheadPercent);
+        }}
+      />
     </>
   );
 }
