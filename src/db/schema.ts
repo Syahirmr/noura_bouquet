@@ -105,6 +105,7 @@ export const inventoryItems = pgTable(
     minStock: doublePrecision("min_stock").notNull().default(5),
     unitPrice: integer("unit_price").notNull().default(0),
     lastPurchaseTotal: integer("last_purchase_total").notNull().default(0),
+    wastePercent: integer("waste_percent").notNull().default(0),
     notes: text("notes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -160,6 +161,9 @@ export const bouquetRecipes = pgTable("bouquet_recipes", {
     .$type<MiscCostItem[]>()
     .notNull()
     .default([]),
+  laborMinutes: integer("labor_minutes").notNull().default(0),
+  overheadPercent: integer("overhead_percent").notNull().default(0),
+  targetMarginPercent: integer("target_margin_percent").notNull().default(50),
   notes: text("notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -246,6 +250,12 @@ export const profileSettings = pgTable("profile_settings", {
     "Pelan-pelan, setiap tangkai jadi cerita.",
   ),
   avatarData: text("avatar_data"),
+  defaultLaborRatePerHour: integer("default_labor_rate_per_hour")
+    .notNull()
+    .default(20000),
+  defaultOverheadPercent: integer("default_overhead_percent")
+    .notNull()
+    .default(5),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 

@@ -59,6 +59,12 @@ const createInventorySchema = z.object({
     .string()
     .regex(ISO_DATE_REGEX, "Format tanggal beli harus YYYY-MM-DD.")
     .optional(),
+  wastePercent: z
+    .number()
+    .int("Persentase waste harus bilangan bulat.")
+    .min(0, "Waste minimal 0%.")
+    .max(50, "Waste maksimal 50%.")
+    .optional(),
   notes: z
     .string()
     .trim()
@@ -131,6 +137,9 @@ export async function POST(request: NextRequest) {
         .update(inventoryItems)
         .set({
           lastPurchaseTotal: input.lastPurchaseTotal,
+          ...(input.wastePercent !== undefined
+            ? { wastePercent: input.wastePercent }
+            : {}),
           updatedAt: new Date(),
         })
         .where(eq(inventoryItems.id, existing.id));
@@ -170,6 +179,7 @@ export async function POST(request: NextRequest) {
         minStock,
         unitPrice: computedUnitPrice,
         lastPurchaseTotal: input.lastPurchaseTotal,
+        wastePercent: input.wastePercent ?? 0,
         notes: input.notes && input.notes.length > 0 ? input.notes : null,
         updatedAt: new Date(),
       })

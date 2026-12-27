@@ -50,6 +50,24 @@ const createRecipeSchema = z.object({
     .array(miscCostItemSchema)
     .max(20, "Maksimal 20 item biaya pendukung.")
     .optional(),
+  laborMinutes: z
+    .number()
+    .int("Durasi merangkai harus bilangan bulat (menit).")
+    .min(0, "Durasi merangkai minimal 0 menit.")
+    .max(600, "Durasi merangkai maksimal 600 menit.")
+    .optional(),
+  overheadPercent: z
+    .number()
+    .int("Persentase overhead harus bilangan bulat.")
+    .min(0, "Overhead minimal 0%.")
+    .max(100, "Overhead maksimal 100%.")
+    .optional(),
+  targetMarginPercent: z
+    .number()
+    .int("Target margin harus bilangan bulat.")
+    .min(5, "Target margin minimal 5%.")
+    .max(85, "Target margin maksimal 85%.")
+    .optional(),
   notes: z
     .string()
     .trim()
@@ -103,6 +121,9 @@ export async function POST(request: NextRequest) {
       defaultSellingPrice: parsed.data.defaultSellingPrice,
       miscCost: parsed.data.miscCost,
       miscCostItems: parsed.data.miscCostItems,
+      laborMinutes: parsed.data.laborMinutes,
+      overheadPercent: parsed.data.overheadPercent,
+      targetMarginPercent: parsed.data.targetMarginPercent,
       notes: parsed.data.notes ?? null,
       items: parsed.data.items,
     });

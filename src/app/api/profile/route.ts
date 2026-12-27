@@ -40,6 +40,18 @@ const patchProfileSchema = z
       .regex(AVATAR_DATA_URI_REGEX, "Format foto harus WebP, JPEG, atau PNG.")
       .nullable()
       .optional(),
+    defaultLaborRatePerHour: z
+      .number()
+      .int("Tarif jasa rangkai harus bilangan bulat.")
+      .min(0, "Tarif jasa rangkai minimal Rp0.")
+      .max(500_000, "Tarif jasa rangkai maksimal Rp500.000/jam.")
+      .optional(),
+    defaultOverheadPercent: z
+      .number()
+      .int("Persentase overhead default harus bilangan bulat.")
+      .min(0, "Overhead minimal 0%.")
+      .max(100, "Overhead maksimal 100%.")
+      .optional(),
   })
   .refine(
     (data) =>
@@ -47,7 +59,9 @@ const patchProfileSchema = z
       data.subtitle !== undefined ||
       data.noteText !== undefined ||
       data.quoteText !== undefined ||
-      data.avatarData !== undefined,
+      data.avatarData !== undefined ||
+      data.defaultLaborRatePerHour !== undefined ||
+      data.defaultOverheadPercent !== undefined,
     { message: "Tidak ada perubahan yang dikirim." },
   );
 
@@ -114,6 +128,12 @@ export async function PATCH(request: NextRequest) {
     if (parsed.data.avatarData !== undefined) {
       updates.avatarData = parsed.data.avatarData;
     }
+    if (parsed.data.defaultLaborRatePerHour !== undefined) {
+      updates.defaultLaborRatePerHour = parsed.data.defaultLaborRatePerHour;
+    }
+    if (parsed.data.defaultOverheadPercent !== undefined) {
+      updates.defaultOverheadPercent = parsed.data.defaultOverheadPercent;
+    }
 
     const [updated] = await db
       .update(profileSettings)
@@ -122,6 +142,7 @@ export async function PATCH(request: NextRequest) {
       .returning();
 
     revalidatePath("/");
+    revalidatePath("/orders");
     return NextResponse.json({ profile: updated });
   } catch (err) {
     console.error("PATCH /api/profile failed:", err);

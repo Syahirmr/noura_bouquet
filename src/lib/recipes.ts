@@ -83,6 +83,7 @@ export type RecipeItemWithInventoryDTO = {
   unit: InventoryUnit;
   unitPrice: number;
   stockQty: number;
+  wastePercent: number;
 };
 
 export type RecipeWithLiveCogsDTO = {
@@ -91,6 +92,9 @@ export type RecipeWithLiveCogsDTO = {
   defaultSellingPrice: number;
   miscCost: number;
   miscCostItems: MiscCostItem[];
+  laborMinutes: number;
+  overheadPercent: number;
+  targetMarginPercent: number;
   notes: string | null;
   estimatedCogs: number;
   items: RecipeItemWithInventoryDTO[];
@@ -118,6 +122,7 @@ export async function getRecipesWithLiveCogs(): Promise<
         unit: inventoryItems.unit,
         unitPrice: inventoryItems.unitPrice,
         stockQty: inventoryItems.stockQty,
+        wastePercent: inventoryItems.wastePercent,
       })
       .from(bouquetRecipeItems)
       .innerJoin(
@@ -152,6 +157,7 @@ export async function getRecipesWithLiveCogs(): Promise<
       unit: row.unit,
       unitPrice: row.unitPrice,
       stockQty: roundQty(row.stockQty),
+      wastePercent: row.wastePercent ?? 0,
     };
     const existing = itemsByRecipe.get(row.recipeId);
     if (existing) {
@@ -178,6 +184,9 @@ export async function getRecipesWithLiveCogs(): Promise<
       defaultSellingPrice: recipe.defaultSellingPrice,
       miscCost: recipe.miscCost,
       miscCostItems: resolvedMiscItems,
+      laborMinutes: recipe.laborMinutes ?? 0,
+      overheadPercent: recipe.overheadPercent ?? 0,
+      targetMarginPercent: recipe.targetMarginPercent ?? 50,
       notes: recipe.notes,
       estimatedCogs: materialsCogs + recipe.miscCost,
       items,
@@ -185,11 +194,21 @@ export async function getRecipesWithLiveCogs(): Promise<
   });
 }
 
+export async function getSingleRecipeWithLiveCogs(
+  recipeId: number,
+): Promise<RecipeWithLiveCogsDTO | null> {
+  const all = await getRecipesWithLiveCogs();
+  return all.find((r) => r.id === recipeId) ?? null;
+}
+
 export type UpsertRecipeInput = {
   name: string;
   defaultSellingPrice: number;
   miscCost?: number;
   miscCostItems?: MiscCostItem[];
+  laborMinutes?: number;
+  overheadPercent?: number;
+  targetMarginPercent?: number;
   notes?: string | null;
   items: { inventoryItemId: number; qtyUsed: number }[];
 };
@@ -229,6 +248,10 @@ export async function upsertBouquetRecipe(
         defaultSellingPrice: input.defaultSellingPrice,
         miscCost: resolvedMiscCost,
         miscCostItems: resolvedMiscItems,
+        laborMinutes: input.laborMinutes ?? existing.laborMinutes,
+        overheadPercent: input.overheadPercent ?? existing.overheadPercent,
+        targetMarginPercent:
+          input.targetMarginPercent ?? existing.targetMarginPercent,
         notes: normalizedNotes,
         updatedAt: now,
       })
@@ -261,6 +284,9 @@ export async function upsertBouquetRecipe(
         defaultSellingPrice: input.defaultSellingPrice,
         miscCost: resolvedMiscCost,
         miscCostItems: resolvedMiscItems,
+        laborMinutes: input.laborMinutes ?? 0,
+        overheadPercent: input.overheadPercent ?? 0,
+        targetMarginPercent: input.targetMarginPercent ?? 50,
         notes: normalizedNotes,
         updatedAt: now,
       })

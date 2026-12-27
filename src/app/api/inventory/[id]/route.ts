@@ -114,6 +114,12 @@ const patchInventorySchema = z
       .min(0, "Harga total tidak boleh negatif.")
       .max(500_000_000, "Harga total terlalu besar.")
       .optional(),
+    wastePercent: z
+      .number()
+      .int("Persentase waste harus bilangan bulat.")
+      .min(0, "Waste minimal 0%.")
+      .max(50, "Waste maksimal 50%.")
+      .optional(),
     notes: z
       .string()
       .trim()
@@ -133,6 +139,7 @@ const patchInventorySchema = z
       data.minStock !== undefined ||
       data.unitPrice !== undefined ||
       data.lastPurchaseTotal !== undefined ||
+      data.wastePercent !== undefined ||
       data.notes !== undefined,
     { message: "Tidak ada perubahan yang dikirim." },
   );
@@ -298,6 +305,10 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
     if (input.lastPurchaseTotal !== undefined) {
       updates.lastPurchaseTotal = input.lastPurchaseTotal;
+      hasMetadataUpdate = true;
+    }
+    if (input.wastePercent !== undefined) {
+      updates.wastePercent = input.wastePercent;
       hasMetadataUpdate = true;
     }
     if (input.notes !== undefined) {
