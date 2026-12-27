@@ -15,6 +15,37 @@ import { resolveMiscCostForWrite } from "@/lib/recipes";
 import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_24H_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const optionalIsoDateSchema = z
+  .union([
+    z.literal(""),
+    z
+      .string()
+      .trim()
+      .regex(ISO_DATE_REGEX, "Format tanggal ambil harus YYYY-MM-DD."),
+  ])
+  .nullable()
+  .optional()
+  .transform((v) => (v === "" ? null : v));
+
+const optionalTimeSchema = z
+  .union([
+    z.literal(""),
+    z.string().trim().regex(TIME_24H_REGEX, "Format jam ambil harus HH:mm."),
+  ])
+  .nullable()
+  .optional()
+  .transform((v) => (v === "" ? null : v));
+
+const optionalTrimmedText = (max: number, message: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, message)
+    .nullable()
+    .optional()
+    .transform((v) => (v === "" ? null : v));
 
 const miscCostItemSchema = z.object({
   label: z
@@ -70,6 +101,19 @@ const patchOrderSchema = z
       .max(20, "Maksimal 20 item biaya pendukung.")
       .optional(),
     status: z.enum(["pending", "done", "cancelled"]).optional(),
+    customerPhone: optionalTrimmedText(24, "Nomor HP maksimal 24 karakter."),
+    pickupDate: optionalIsoDateSchema,
+    pickupTime: optionalTimeSchema,
+    cardMessage: optionalTrimmedText(500, "Pesan kartu maksimal 500 karakter."),
+    dpAmount: z
+      .number()
+      .int("Nominal DP harus bilangan bulat.")
+      .min(0, "Nominal DP tidak boleh negatif.")
+      .max(500_000_000, "Nominal DP terlalu besar.")
+      .optional(),
+    paymentStatus: z.enum(["unpaid", "dp", "paid"]).optional(),
+    markPaid: z.boolean().optional(),
+    eventTag: optionalTrimmedText(40, "Tag acara maksimal 40 karakter."),
     notes: z
       .string()
       .trim()
@@ -87,6 +131,14 @@ const patchOrderSchema = z
       data.miscCost !== undefined ||
       data.miscCostItems !== undefined ||
       data.status !== undefined ||
+      data.customerPhone !== undefined ||
+      data.pickupDate !== undefined ||
+      data.pickupTime !== undefined ||
+      data.cardMessage !== undefined ||
+      data.dpAmount !== undefined ||
+      data.paymentStatus !== undefined ||
+      data.markPaid !== undefined ||
+      data.eventTag !== undefined ||
       data.notes !== undefined,
     { message: "Tidak ada perubahan yang dikirim." },
   );
@@ -271,43 +323,6 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     );
   }
 
-  const updates: Partial<typeof orders.$inferInsert> = {};
-  if (parsed.data.orderDate !== undefined) {
-    updates.orderDate = parsed.data.orderDate;
-  }
-  if (parsed.data.customerName !== undefined) {
-    updates.customerName = parsed.data.customerName;
-  }
-  if (parsed.data.bouquetName !== undefined) {
-    updates.bouquetName = parsed.data.bouquetName;
-  }
-  if (parsed.data.sellingPrice !== undefined) {
-    updates.sellingPrice = parsed.data.sellingPrice;
-  }
-  if (parsed.data.estimatedCogs !== undefined) {
-    updates.estimatedCogs = parsed.data.estimatedCogs;
-  }
-  if (
-    parsed.data.miscCostItems !== undefined ||
-    parsed.data.miscCost !== undefined
-  ) {
-    const resolved = resolveMiscCostForWrite(
-      parsed.data.miscCostItems,
-      parsed.data.miscCost,
-    );
-    updates.miscCost = resolved.miscCost;
-    updates.miscCostItems = resolved.miscCostItems;
-  }
-  if (parsed.data.status !== undefined) {
-    updates.status = parsed.data.status;
-  }
-  if (parsed.data.notes !== undefined) {
-    updates.notes =
-      parsed.data.notes && parsed.data.notes.length > 0
-        ? parsed.data.notes
-        : null;
-  }
-
   try {
     const db = getDb();
     const [existing] = await db
@@ -321,6 +336,95 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         { error: "Order tidak ditemukan." },
         { status: 404 },
       );
+    }
+
+    const effectiveSellingPrice =
+      parsed.data.sellingPrice ?? existing.sellingPrice;
+
+    if (
+      parsed.data.dpAmount !== undefined &&
+      parsed.data.dpAmount > effectiveSellingPrice
+    ) {
+      return NextResponse.json(
+        { error: "Nominal DP tidak boleh melebihi harga jual." },
+        { status: 400 },
+      );
+    }
+
+    const updates: Partial<typeof orders.$inferInsert> = {};
+    if (parsed.data.orderDate !== undefined) {
+      updates.orderDate = parsed.data.orderDate;
+    }
+    if (parsed.data.customerName !== undefined) {
+      updates.customerName = parsed.data.customerName;
+    }
+    if (parsed.data.bouquetName !== undefined) {
+      updates.bouquetName = parsed.data.bouquetName;
+    }
+    if (parsed.data.sellingPrice !== undefined) {
+      updates.sellingPrice = parsed.data.sellingPrice;
+      if (
+        parsed.data.dpAmount === undefined &&
+        existing.dpAmount > effectiveSellingPrice
+      ) {
+        updates.dpAmount = effectiveSellingPrice;
+      }
+    }
+    if (parsed.data.estimatedCogs !== undefined) {
+      updates.estimatedCogs = parsed.data.estimatedCogs;
+    }
+    if (
+      parsed.data.miscCostItems !== undefined ||
+      parsed.data.miscCost !== undefined
+    ) {
+      const resolved = resolveMiscCostForWrite(
+        parsed.data.miscCostItems,
+        parsed.data.miscCost,
+      );
+      updates.miscCost = resolved.miscCost;
+      updates.miscCostItems = resolved.miscCostItems;
+    }
+    if (parsed.data.status !== undefined) {
+      updates.status = parsed.data.status;
+    }
+    if (parsed.data.customerPhone !== undefined) {
+      updates.customerPhone = parsed.data.customerPhone;
+    }
+    if (parsed.data.pickupDate !== undefined) {
+      updates.pickupDate = parsed.data.pickupDate;
+    }
+    if (parsed.data.pickupTime !== undefined) {
+      updates.pickupTime = parsed.data.pickupTime;
+    }
+    if (parsed.data.cardMessage !== undefined) {
+      updates.cardMessage = parsed.data.cardMessage;
+    }
+    if (parsed.data.eventTag !== undefined) {
+      updates.eventTag = parsed.data.eventTag;
+    }
+    if (parsed.data.dpAmount !== undefined) {
+      updates.dpAmount = parsed.data.dpAmount;
+    }
+
+    if (parsed.data.markPaid === true) {
+      updates.paymentStatus = "paid";
+    } else if (parsed.data.paymentStatus !== undefined) {
+      updates.paymentStatus = parsed.data.paymentStatus;
+    } else if (parsed.data.dpAmount !== undefined) {
+      updates.paymentStatus =
+        effectiveSellingPrice > 0 &&
+        parsed.data.dpAmount >= effectiveSellingPrice
+          ? "paid"
+          : parsed.data.dpAmount > 0
+            ? "dp"
+            : "unpaid";
+    }
+
+    if (parsed.data.notes !== undefined) {
+      updates.notes =
+        parsed.data.notes && parsed.data.notes.length > 0
+          ? parsed.data.notes
+          : null;
     }
 
     const [updated] = await db

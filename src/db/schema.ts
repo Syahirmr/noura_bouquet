@@ -206,11 +206,21 @@ export const orders = pgTable(
     })
       .notNull()
       .default("pending"),
+    customerPhone: text("customer_phone"),
+    pickupDate: text("pickup_date"),
+    pickupTime: text("pickup_time"),
+    cardMessage: text("card_message"),
+    dpAmount: integer("dp_amount").notNull().default(0),
+    paymentStatus: text("payment_status", {
+      enum: ["unpaid", "dp", "paid"],
+    }),
+    eventTag: text("event_tag"),
     notes: text("notes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [
     index("orders_status_created_idx").on(table.status, table.createdAt),
+    index("orders_pickup_date_idx").on(table.pickupDate),
   ],
 );
 

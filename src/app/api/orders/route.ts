@@ -31,6 +31,37 @@ import {
 import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_24H_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const optionalIsoDateSchema = z
+  .union([
+    z.literal(""),
+    z
+      .string()
+      .trim()
+      .regex(ISO_DATE_REGEX, "Format tanggal ambil harus YYYY-MM-DD."),
+  ])
+  .nullable()
+  .optional()
+  .transform((v) => (v === "" ? null : v));
+
+const optionalTimeSchema = z
+  .union([
+    z.literal(""),
+    z.string().trim().regex(TIME_24H_REGEX, "Format jam ambil harus HH:mm."),
+  ])
+  .nullable()
+  .optional()
+  .transform((v) => (v === "" ? null : v));
+
+const optionalTrimmedText = (max: number, message: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, message)
+    .nullable()
+    .optional()
+    .transform((v) => (v === "" ? null : v));
 
 const miscCostItemSchema = z.object({
   label: z
@@ -96,6 +127,18 @@ const createOrderSchema = z.object({
   saveAsRecipe: z.boolean().default(false),
   materials: z.array(orderMaterialInputSchema).max(50).optional(),
   status: z.enum(["pending", "done", "cancelled"]).default("pending"),
+  customerPhone: optionalTrimmedText(24, "Nomor HP maksimal 24 karakter."),
+  pickupDate: optionalIsoDateSchema,
+  pickupTime: optionalTimeSchema,
+  cardMessage: optionalTrimmedText(500, "Pesan kartu maksimal 500 karakter."),
+  dpAmount: z
+    .number()
+    .int("Nominal DP harus bilangan bulat.")
+    .min(0, "Nominal DP tidak boleh negatif.")
+    .max(500_000_000, "Nominal DP terlalu besar.")
+    .default(0),
+  paymentStatus: z.enum(["unpaid", "dp", "paid"]).optional(),
+  eventTag: optionalTrimmedText(40, "Tag acara maksimal 40 karakter."),
   notes: z
     .string()
     .trim()
@@ -169,6 +212,23 @@ export async function POST(request: NextRequest) {
   }
 
   const input = parsed.data;
+  if (input.dpAmount > input.sellingPrice) {
+    return NextResponse.json(
+      { error: "Nominal DP tidak boleh melebihi harga jual." },
+      { status: 400 },
+    );
+  }
+
+  const resolvedPaymentStatus =
+    input.paymentStatus ??
+    (input.status === "done"
+      ? "paid"
+      : input.sellingPrice > 0 && input.dpAmount >= input.sellingPrice
+        ? "paid"
+        : input.dpAmount > 0
+          ? "dp"
+          : "unpaid");
+
   const normalizedNotes =
     input.notes && input.notes.length > 0 ? input.notes : null;
 
@@ -280,6 +340,13 @@ export async function POST(request: NextRequest) {
         miscCost: resolvedMiscCost,
         miscCostItems: resolvedMiscCostItems,
         status: input.status,
+        customerPhone: input.customerPhone ?? null,
+        pickupDate: input.pickupDate ?? null,
+        pickupTime: input.pickupTime ?? null,
+        cardMessage: input.cardMessage ?? null,
+        dpAmount: input.dpAmount,
+        paymentStatus: resolvedPaymentStatus,
+        eventTag: input.eventTag ?? null,
         notes: normalizedNotes,
       })
       .returning();
