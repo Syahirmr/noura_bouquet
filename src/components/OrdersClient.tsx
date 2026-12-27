@@ -55,6 +55,11 @@ import { BillingSheet } from "./BillingSheet";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
 import {
+  ConfirmActionModal,
+  type ConfirmActionDetail,
+  type ConfirmActionTone,
+} from "./ConfirmActionModal";
+import {
   PricingCalculatorSheet,
   QUICK_ORDER_DRAFT_KEY,
   type QuickOrderDraft,
@@ -118,6 +123,13 @@ type OrdersClientProps = {
 };
 
 type FilterStatus = "all" | "schedule" | "unpaid" | OrderStatus;
+
+type OrderPendingAction =
+  | { kind: "complete"; order: OrderDTO; markPaid: boolean }
+  | { kind: "cancel"; order: OrderDTO }
+  | { kind: "markPaid"; order: OrderDTO }
+  | { kind: "deleteOrder"; order: OrderDTO }
+  | { kind: "deleteRecipe"; recipe: RecipeWithLiveCogsDTO };
 
 const EVENT_TAG_CHIPS = ["Wisuda", "Ultah", "Anniv", "Valentine"] as const;
 
@@ -246,7 +258,8 @@ export function OrdersClient({
   }, [defaultOverheadPercent]);
   const [filter, setFilter] = useState<FilterStatus>("all");
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [pendingAction, setPendingAction] =
+    useState<OrderPendingAction | null>(null);
   const [expandedUsageOrderId, setExpandedUsageOrderId] = useState<
     number | null
   >(null);
@@ -1041,7 +1054,6 @@ export function OrdersClient({
         return;
       }
 
-      setConfirmDeleteId(null);
       router.refresh();
     } catch {
       setActionError("Koneksi terganggu. Silakan coba lagi.");
@@ -1548,128 +1560,110 @@ export function OrdersClient({
                 )}
 
                 {/* Smart Payment + Completion Actions for Pending Unpaid/DP Orders */}
-                {order.status === "pending" &&
-                  remainingBalance > 0 &&
-                  confirmDeleteId !== order.id && (
-                    <div className="mt-3 flex items-center gap-2 border-t border-burgundy/[0.07] pt-3">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() =>
-                          void handleStatusChange(order.id, "done", {
-                            markPaid: true,
-                          })
-                        }
-                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-profit-text px-3 text-xs font-semibold text-card-white shadow-xs disabled:opacity-60"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
-                        )}
-                        Selesai &amp; Lunas
-                      </button>
+                {order.status === "pending" && remainingBalance > 0 && (
+                  <div className="mt-3 flex items-center gap-2 border-t border-burgundy/[0.07] pt-3">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        setPendingAction({
+                          kind: "complete",
+                          order,
+                          markPaid: true,
+                        })
+                      }
+                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-profit-text px-3 text-xs font-semibold text-card-white shadow-xs transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
+                      )}
+                      Selesai &amp; Lunas
+                    </button>
 
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleMarkOrderPaid(order.id)}
-                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-xl border border-profit-text/25 bg-profit-bg px-3 text-xs font-bold text-profit-text disabled:opacity-60"
-                      >
-                        Tandai Lunas
-                      </button>
-                    </div>
-                  )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        setPendingAction({ kind: "markPaid", order })
+                      }
+                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-xl border border-profit-text/25 bg-profit-bg px-3 text-xs font-bold text-profit-text transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
+                    >
+                      Tandai Lunas
+                    </button>
+                  </div>
+                )}
 
-                {/* 1-Tap Status Switcher, Edit PO & Delete Confirmation */}
+                {/* Status Switcher, Edit PO & Delete */}
                 <div
                   className={`${
-                    order.status === "pending" &&
-                    remainingBalance > 0 &&
-                    confirmDeleteId !== order.id
+                    order.status === "pending" && remainingBalance > 0
                       ? "mt-2"
                       : "mt-3 border-t border-burgundy/[0.07] pt-3"
                   } flex items-center justify-between gap-2`}
                 >
-                  {confirmDeleteId === order.id ? (
-                    <div className="flex w-full items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-[40px] flex-1 rounded-xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy-dark"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => void handleDeleteOrder(order.id)}
-                        className="flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-danger-text text-xs font-semibold text-card-white disabled:opacity-60"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
-                        )}
-                        Hapus &amp; Kembalikan Stok
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="grid flex-1 grid-cols-3 gap-1 rounded-xl border border-pale-pink/80 bg-blush-canvas p-1">
-                        {(["pending", "done", "cancelled"] as const).map(
-                          (st) => {
-                            const active = order.status === st;
-                            return (
-                              <button
-                                key={st}
-                                type="button"
-                                disabled={isBusy || active}
-                                onClick={() =>
-                                  void handleStatusChange(order.id, st)
-                                }
-                                className={`min-h-[34px] rounded-lg text-[11px] font-semibold transition-colors disabled:opacity-90 ${
-                                  active
-                                    ? STATUS_META[st].activeBtnClass
-                                    : "text-muted-plum hover:text-burgundy-dark"
-                                }`}
-                              >
-                                {STATUS_META[st].label}
-                              </button>
-                            );
-                          },
-                        )}
-                      </div>
-
-                      {order.status !== "cancelled" && (
+                  <div className="grid flex-1 grid-cols-3 gap-1 rounded-xl border border-pale-pink/80 bg-blush-canvas p-1">
+                    {(["pending", "done", "cancelled"] as const).map((st) => {
+                      const active = order.status === st;
+                      return (
                         <button
+                          key={st}
                           type="button"
-                          disabled={isBusy}
-                          onClick={() => openEditPoModal(order)}
-                          aria-label={`Edit detail PO ${order.customerName}`}
-                          title="Edit Detail PO & Pembayaran"
-                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-pale-pink bg-card-white text-burgundy active:bg-pale-pink/40 disabled:opacity-50"
+                          disabled={isBusy || active}
+                          onClick={() => {
+                            if (st === "done") {
+                              setPendingAction({
+                                kind: "complete",
+                                order,
+                                markPaid: false,
+                              });
+                            } else if (st === "cancelled") {
+                              setPendingAction({ kind: "cancel", order });
+                            } else {
+                              void handleStatusChange(order.id, st);
+                            }
+                          }}
+                          className={`min-h-[34px] rounded-lg text-[11px] font-semibold transition-colors disabled:opacity-90 ${
+                            active
+                              ? STATUS_META[st].activeBtnClass
+                              : "text-muted-plum hover:text-burgundy-dark"
+                          }`}
                         >
-                          <Pencil className="h-4 w-4" strokeWidth={1.9} />
+                          {STATUS_META[st].label}
                         </button>
-                      )}
+                      );
+                    })}
+                  </div>
 
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setConfirmDeleteId(order.id)}
-                        aria-label={`Hapus order ${order.customerName}`}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-danger-text/20 bg-danger-bg/60 text-danger-text active:bg-danger-bg disabled:opacity-50"
-                      >
-                        {isBusy ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-4 w-4" strokeWidth={1.9} />
-                        )}
-                      </button>
-                    </>
+                  {order.status !== "cancelled" && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => openEditPoModal(order)}
+                      aria-label={`Edit detail PO ${order.customerName}`}
+                      title="Edit Detail PO & Pembayaran"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-pale-pink bg-card-white text-burgundy active:bg-pale-pink/40 disabled:opacity-50"
+                    >
+                      <Pencil className="h-4 w-4" strokeWidth={1.9} />
+                    </button>
                   )}
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() =>
+                      setPendingAction({ kind: "deleteOrder", order })
+                    }
+                    aria-label={`Hapus order ${order.customerName}`}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-danger-text/20 bg-danger-bg/60 text-danger-text active:bg-danger-bg disabled:opacity-50"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" strokeWidth={1.9} />
+                    )}
+                  </button>
                 </div>
               </article>
             );
@@ -1744,7 +1738,9 @@ export function OrdersClient({
                         <button
                           type="button"
                           disabled={isDeleting}
-                          onClick={() => void handleDeleteRecipe(recipe.id)}
+                          onClick={() =>
+                            setPendingAction({ kind: "deleteRecipe", recipe })
+                          }
                           aria-label={`Hapus resep ${recipe.name}`}
                           className="flex h-9 w-9 items-center justify-center rounded-xl border border-danger-text/20 bg-danger-bg/65 text-danger-text disabled:opacity-50"
                         >
@@ -2925,6 +2921,182 @@ export function OrdersClient({
           </form>
         )}
       </CenterModal>
+
+      {/* Unified 2-Step Verification Modal for Crucial Order & Recipe Actions */}
+      {(() => {
+        if (!pendingAction) {
+          return (
+            <ConfirmActionModal
+              isOpen={false}
+              onClose={() => setPendingAction(null)}
+              onConfirm={() => {}}
+              title=""
+              details={[]}
+              confirmLabel=""
+            />
+          );
+        }
+
+        let title = "";
+        let tone: ConfirmActionTone = "danger";
+        let details: ConfirmActionDetail[] = [];
+        let impactNote = "";
+        let confirmLabel = "";
+
+        if (pendingAction.kind === "complete") {
+          const { order, markPaid } = pendingAction;
+          const remaining = getRemainingBalance({
+            status: order.status,
+            paymentStatus: order.paymentStatus,
+            dpAmount: order.dpAmount,
+            totalAmount: order.sellingPrice,
+          });
+          title = markPaid
+            ? "Selesaikan & Lunaskan Pesanan?"
+            : "Selesaikan Pesanan Ini?";
+          tone = "emerald";
+          details = [
+            { label: "Pelanggan", value: order.customerName },
+            { label: "Nama Buket", value: order.bouquetName },
+            {
+              label: "Harga Jual",
+              value: formatIDR(order.sellingPrice),
+              highlight: true,
+            },
+            {
+              label: "Pembayaran",
+              value:
+                markPaid || remaining <= 0
+                  ? "Menjadi Lunas"
+                  : `Sisa ${formatIDR(remaining)}`,
+            },
+          ];
+          impactNote =
+            "Omzet & Laba Bersih bertambah, dan order akan disinkronkan ke Google Sheets.";
+          confirmLabel = markPaid
+            ? "Ya, Selesaikan & Lunaskan"
+            : "Ya, Selesaikan Pesanan";
+        } else if (pendingAction.kind === "cancel") {
+          const { order } = pendingAction;
+          title = "Batalkan Pesanan Ini?";
+          tone = "danger";
+          details = [
+            { label: "Pelanggan", value: order.customerName },
+            { label: "Nama Buket", value: order.bouquetName },
+            {
+              label: "Nominal",
+              value: formatIDR(order.sellingPrice),
+              highlight: true,
+            },
+          ];
+          impactNote =
+            "Pesanan dibatalkan, dihapus dari tagihan aktif, dan stok FIFO yang terpakai akan dikembalikan.";
+          confirmLabel = "Ya, Batalkan Pesanan";
+        } else if (pendingAction.kind === "markPaid") {
+          const { order } = pendingAction;
+          const remaining = getRemainingBalance({
+            status: order.status,
+            paymentStatus: order.paymentStatus,
+            dpAmount: order.dpAmount,
+            totalAmount: order.sellingPrice,
+          });
+          title = "Tandai Pesanan Lunas?";
+          tone = "emerald";
+          details = [
+            { label: "Pelanggan", value: order.customerName },
+            { label: "Nama Buket", value: order.bouquetName },
+            {
+              label: "DP Tercatat",
+              value: order.dpAmount > 0 ? formatIDR(order.dpAmount) : "Rp0",
+            },
+            {
+              label: "Sisa Pelunasan",
+              value: formatIDR(remaining),
+              highlight: true,
+            },
+          ];
+          impactNote =
+            "Status pembayaran akan ditandai Lunas dan dikeluarkan dari daftar tagihan aktif.";
+          confirmLabel = "Ya, Tandai Lunas";
+        } else if (pendingAction.kind === "deleteOrder") {
+          const { order } = pendingAction;
+          title = "Hapus Pesanan Permanen?";
+          tone = "danger";
+          details = [
+            { label: "Pelanggan", value: order.customerName },
+            { label: "Nama Buket", value: order.bouquetName },
+            {
+              label: "Harga Jual",
+              value: formatIDR(order.sellingPrice),
+              highlight: true,
+            },
+            { label: "Status", value: STATUS_META[order.status].label },
+          ];
+          impactNote =
+            "Pesanan akan dihapus permanen. Jika pesanan masih aktif, stok FIFO yang terpakai akan dikembalikan.";
+          confirmLabel = "Ya, Hapus Permanen";
+        } else {
+          const { recipe } = pendingAction;
+          title = "Hapus Resep Buket?";
+          tone = "danger";
+          details = [
+            { label: "Nama Resep", value: recipe.name },
+            { label: "HPP Live", value: formatIDR(recipe.estimatedCogs) },
+            {
+              label: "Harga Jual",
+              value:
+                recipe.defaultSellingPrice > 0
+                  ? formatIDR(recipe.defaultSellingPrice)
+                  : "Belum diatur",
+              highlight: true,
+            },
+          ];
+          impactNote =
+            "Resep buket ini akan dihapus permanen. Order yang sudah tercatat sebelumnya tetap aman.";
+          confirmLabel = "Ya, Hapus Resep";
+        }
+
+        const handleConfirm = async () => {
+          const current = pendingAction;
+          try {
+            if (current.kind === "complete") {
+              await handleStatusChange(current.order.id, "done", {
+                markPaid: current.markPaid,
+              });
+            } else if (current.kind === "cancel") {
+              await handleStatusChange(current.order.id, "cancelled");
+            } else if (current.kind === "markPaid") {
+              await handleMarkOrderPaid(current.order.id);
+            } else if (current.kind === "deleteOrder") {
+              await handleDeleteOrder(current.order.id);
+            } else {
+              await handleDeleteRecipe(current.recipe.id);
+            }
+          } catch {
+            // Action error state is already surfaced by the underlying handler
+          } finally {
+            setPendingAction(null);
+          }
+        };
+
+        return (
+          <ConfirmActionModal
+            isOpen={true}
+            onClose={() => setPendingAction(null)}
+            onConfirm={handleConfirm}
+            title={title}
+            tone={tone}
+            details={details}
+            impactNote={impactNote}
+            confirmLabel={confirmLabel}
+            isLoading={
+              pendingAction.kind === "deleteRecipe"
+                ? deletingRecipeId === pendingAction.recipe.id
+                : busyOrderId === pendingAction.order.id
+            }
+          />
+        );
+      })()}
     </>
   );
 }

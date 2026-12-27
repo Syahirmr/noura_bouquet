@@ -22,6 +22,7 @@ import { formatDateID, formatIDR, getTodayWibIsoDate } from "@/lib/format";
 import type { FundingSourceDTO } from "@/lib/funding-sources";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
+import { ConfirmActionModal } from "./ConfirmActionModal";
 import {
   ReceiptScannerModal,
   type ScannedReceiptResponse,
@@ -288,7 +289,8 @@ export function ExpensesClient({
   const [detailReceipt, setDetailReceipt] = useState<ExpenseReceiptDTO | null>(
     null,
   );
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [pendingDeleteReceipt, setPendingDeleteReceipt] =
+    useState<ExpenseReceiptDTO | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -605,7 +607,7 @@ export function ExpensesClient({
       }
 
       setDetailReceipt(null);
-      setConfirmDeleteId(null);
+      setPendingDeleteReceipt(null);
       router.refresh();
     } catch {
       setDeleteError("Koneksi terganggu. Silakan coba lagi.");
@@ -851,7 +853,7 @@ export function ExpensesClient({
               transition={SPRING_TAP}
               onClick={() => {
                 setDetailReceipt(receipt);
-                setConfirmDeleteId(null);
+                setPendingDeleteReceipt(null);
                 setDeleteError(null);
               }}
               className="surface-ceramic flex w-full items-center justify-between gap-3 rounded-[24px] px-4 py-3.5 text-left"
@@ -1111,7 +1113,7 @@ export function ExpensesClient({
         open={detailReceipt !== null}
         onClose={() => {
           setDetailReceipt(null);
-          setConfirmDeleteId(null);
+          setPendingDeleteReceipt(null);
           setDeleteError(null);
         }}
         title={detailReceipt?.storeName ?? "Detail Struk"}
@@ -1207,45 +1209,59 @@ export function ExpensesClient({
               </p>
             )}
 
-            {confirmDeleteId === detailReceipt.id ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={deletingId !== null}
-                  onClick={() => setConfirmDeleteId(null)}
-                  className="min-h-[44px] flex-1 rounded-2xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy-dark"
-                >
-                  Batal
-                </button>
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.96 }}
-                  transition={SPRING_TAP}
-                  disabled={deletingId !== null}
-                  onClick={() => void handleDeleteReceipt(detailReceipt.id)}
-                  className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-danger-text text-xs font-semibold text-card-white disabled:opacity-60"
-                >
-                  {deletingId === detailReceipt.id ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-4 w-4" />
-                  )}
-                  Yakin Hapus
-                </m.button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteId(detailReceipt.id)}
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-danger-text/25 bg-danger-bg/65 text-xs font-semibold text-danger-text transition-colors active:bg-danger-bg"
-              >
-                <Trash2 className="h-4 w-4" strokeWidth={1.9} />
-                Hapus Struk Belanja
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={deletingId !== null}
+              onClick={() => setPendingDeleteReceipt(detailReceipt)}
+              className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-danger-text/25 bg-danger-bg/65 text-xs font-semibold text-danger-text transition-all duration-150 active:scale-[0.97] active:bg-danger-bg disabled:opacity-60"
+            >
+              <Trash2 className="h-4 w-4" strokeWidth={1.9} />
+              Hapus Struk Belanja
+            </button>
           </div>
         )}
       </CenterModal>
+
+      <ConfirmActionModal
+        isOpen={pendingDeleteReceipt !== null}
+        onClose={() => setPendingDeleteReceipt(null)}
+        onConfirm={async () => {
+          if (!pendingDeleteReceipt) return;
+          await handleDeleteReceipt(pendingDeleteReceipt.id);
+          setPendingDeleteReceipt(null);
+        }}
+        title="Hapus Transaksi Belanja?"
+        tone="danger"
+        details={
+          pendingDeleteReceipt
+            ? [
+                {
+                  label: "Toko / Merchant",
+                  value: pendingDeleteReceipt.storeName,
+                },
+                {
+                  label: "Tanggal",
+                  value: formatDateID(pendingDeleteReceipt.purchaseDate),
+                },
+                {
+                  label: "Dompet / Bayar",
+                  value: `${pendingDeleteReceipt.fundingSource} · ${pendingDeleteReceipt.paymentMethod}`,
+                },
+                {
+                  label: "Nominal Total",
+                  value: formatIDR(pendingDeleteReceipt.totalAmount),
+                  highlight: true,
+                },
+              ]
+            : []
+        }
+        impactNote="Transaksi belanja ini akan dihapus permanen beserta kloter stok yang belum terpakai dari struk ini."
+        confirmLabel="Ya, Hapus Permanen"
+        isLoading={
+          pendingDeleteReceipt !== null &&
+          deletingId === pendingDeleteReceipt.id
+        }
+      />
 
       {/* Portaled Catat Belanja (Manual & AI Review) Modal */}
       <CenterModal

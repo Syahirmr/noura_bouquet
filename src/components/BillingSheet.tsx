@@ -24,6 +24,15 @@ import {
   type PickupBucket,
 } from "@/lib/po-utils";
 import { CenterModal } from "./CenterModal";
+import { ConfirmActionModal } from "./ConfirmActionModal";
+
+type PendingBillingMarkPaid = {
+  orderId: number;
+  customerName: string;
+  bouquetName: string;
+  dpAmount: number;
+  remainingBalance: number;
+};
 
 type BillingSheetProps = {
   orders: OrderBillingInput[];
@@ -67,6 +76,8 @@ export function BillingSheet({
   );
   const [copiedGroupKey, setCopiedGroupKey] = useState<string | null>(null);
   const [markingOrderId, setMarkingOrderId] = useState<number | null>(null);
+  const [pendingMarkPaid, setPendingMarkPaid] =
+    useState<PendingBillingMarkPaid | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const groups = useMemo(
@@ -117,12 +128,13 @@ export function BillingSheet({
   };
 
   return (
-    <CenterModal
-      open={isOpen}
-      onClose={onClose}
-      title="Tagihan PO & WhatsApp"
-      subtitle="Gabung tagihan per pelanggan dan kirim 1-tap ke WhatsApp"
-    >
+    <>
+      <CenterModal
+        open={isOpen}
+        onClose={onClose}
+        title="Tagihan PO & WhatsApp"
+        subtitle="Gabung tagihan per pelanggan dan kirim 1-tap ke WhatsApp"
+      >
       <div className="space-y-4">
         {/* Top Summary Card */}
         <div className="surface-velvet relative overflow-hidden rounded-2xl p-4 text-[var(--theme-on-primary)]">
@@ -269,8 +281,16 @@ export function BillingSheet({
                                 <button
                                   type="button"
                                   disabled={markingOrderId !== null}
-                                  onClick={() => void handleMarkPaid(ord.id)}
-                                  className="inline-flex min-h-[26px] items-center gap-1 rounded-full border border-profit-text/25 bg-profit-bg px-2.5 text-[10px] font-bold text-profit-text disabled:opacity-50"
+                                  onClick={() =>
+                                    setPendingMarkPaid({
+                                      orderId: ord.id,
+                                      customerName: group.customerName,
+                                      bouquetName: ord.bouquetName,
+                                      dpAmount: ord.dpAmount,
+                                      remainingBalance: ord.remainingBalance,
+                                    })
+                                  }
+                                  className="inline-flex min-h-[26px] items-center gap-1 rounded-full border border-profit-text/25 bg-profit-bg px-2.5 text-[10px] font-bold text-profit-text transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
                                 >
                                   {isMarking ? (
                                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -355,8 +375,16 @@ export function BillingSheet({
                         whileTap={{ scale: 0.96 }}
                         transition={SPRING_TAP}
                         disabled={markingOrderId !== null}
-                        onClick={() => void handleMarkPaid(singleOrder.id)}
-                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-xl border border-profit-text/25 bg-profit-bg px-3 text-xs font-bold text-profit-text disabled:opacity-55"
+                        onClick={() =>
+                          setPendingMarkPaid({
+                            orderId: singleOrder.id,
+                            customerName: group.customerName,
+                            bouquetName: singleOrder.bouquetName,
+                            dpAmount: singleOrder.dpAmount,
+                            remainingBalance: singleOrder.remainingBalance,
+                          })
+                        }
+                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-xl border border-profit-text/25 bg-profit-bg px-3 text-xs font-bold text-profit-text transition-transform duration-150 active:scale-[0.97] disabled:opacity-55"
                       >
                         {markingOrderId === singleOrder.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -374,5 +402,44 @@ export function BillingSheet({
         )}
       </div>
     </CenterModal>
+
+      <ConfirmActionModal
+        isOpen={pendingMarkPaid !== null}
+        onClose={() => setPendingMarkPaid(null)}
+        onConfirm={async () => {
+          if (!pendingMarkPaid) return;
+          await handleMarkPaid(pendingMarkPaid.orderId);
+          setPendingMarkPaid(null);
+        }}
+        title="Tandai Tagihan PO Lunas?"
+        tone="emerald"
+        details={
+          pendingMarkPaid
+            ? [
+                { label: "Pelanggan", value: pendingMarkPaid.customerName },
+                { label: "Nama Buket", value: pendingMarkPaid.bouquetName },
+                {
+                  label: "DP Tercatat",
+                  value:
+                    pendingMarkPaid.dpAmount > 0
+                      ? formatIDR(pendingMarkPaid.dpAmount)
+                      : "Rp0",
+                },
+                {
+                  label: "Sisa Tagihan",
+                  value: formatIDR(pendingMarkPaid.remainingBalance),
+                  highlight: true,
+                },
+              ]
+            : []
+        }
+        impactNote="Pembayaran order ini akan dicatat Lunas dan otomatis dihapus dari daftar tagihan aktif."
+        confirmLabel="Ya, Tandai Lunas"
+        isLoading={
+          pendingMarkPaid !== null &&
+          markingOrderId === pendingMarkPaid.orderId
+        }
+      />
+    </>
   );
 }

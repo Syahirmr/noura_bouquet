@@ -51,6 +51,11 @@ import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
 import { getQtyStep, isFractionalUnit } from "@/lib/unit-utils";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
+import {
+  ConfirmActionModal,
+  type ConfirmActionDetail,
+  type ConfirmActionTone,
+} from "./ConfirmActionModal";
 import { MaterialWasteModal } from "./MaterialWasteModal";
 import { PricingCalculatorSheet } from "./PricingCalculatorSheet";
 
@@ -93,6 +98,11 @@ type WasteLogDTO = {
   notes: string | null;
   createdAt: string;
 };
+
+type MaterialPendingAction =
+  | { kind: "undoWaste"; log: WasteLogDTO }
+  | { kind: "deleteItem"; item: InventoryItemDTO }
+  | { kind: "deleteCategory"; cat: InventoryCategoryDTO; itemCount: number };
 
 const RECIPE_HEALTH_META: Record<
   MarginHealthStatus,
@@ -389,7 +399,8 @@ export function MaterialsClient({
   const [opnameQtyStr, setOpnameQtyStr] = useState("0");
   const [opnameConfirm, setOpnameConfirm] = useState(false);
   const [opnameSaving, setOpnameSaving] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pendingAction, setPendingAction] =
+    useState<MaterialPendingAction | null>(null);
   const [eDeleting, setEDeleting] = useState(false);
   const [eError, setEError] = useState<string | null>(null);
 
@@ -429,7 +440,6 @@ export function MaterialsClient({
     setOpnameOpen(false);
     setOpnameQtyStr(String(roundQty(item.stockQty)));
     setOpnameConfirm(false);
-    setConfirmDelete(false);
     setEError(null);
   };
 
@@ -817,7 +827,6 @@ export function MaterialsClient({
       }
 
       setEditingItem(null);
-      setConfirmDelete(false);
       router.refresh();
     } catch {
       setEError("Koneksi terganggu. Silakan coba lagi.");
@@ -1586,7 +1595,13 @@ export function MaterialsClient({
                           <button
                             type="button"
                             disabled={isBusy}
-                            onClick={() => void handleDeleteCategory(cat)}
+                            onClick={() =>
+                              setPendingAction({
+                                kind: "deleteCategory",
+                                cat,
+                                itemCount: count,
+                              })
+                            }
                             aria-label={`Hapus kategori ${cat.label}`}
                             className="flex h-9 w-9 items-center justify-center rounded-xl border border-danger-text/20 bg-danger-bg/65 text-danger-text disabled:opacity-50"
                           >
@@ -1621,7 +1636,6 @@ export function MaterialsClient({
           setEditInfoOpen(false);
           setOpnameOpen(false);
           setOpnameConfirm(false);
-          setConfirmDelete(false);
           setEError(null);
         }}
         title="Kelola Stok"
@@ -2280,41 +2294,18 @@ export function MaterialsClient({
                 </p>
               )}
 
-              {/* Confirmed Delete */}
-              {confirmDelete ? (
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={eDeleting}
-                    onClick={() => setConfirmDelete(false)}
-                    className="min-h-[44px] flex-1 rounded-2xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy-dark transition-transform duration-150 active:scale-[0.97]"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="button"
-                    disabled={eDeleting}
-                    onClick={() => void handleDelete()}
-                    className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-danger-text text-xs font-semibold text-card-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
-                  >
-                    {eDeleting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-4 w-4" />
-                    )}
-                    Yakin Hapus
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(true)}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-danger-text/25 bg-danger-bg/65 text-xs font-semibold text-danger-text transition-transform duration-150 active:scale-[0.97]"
-                >
-                  <Trash2 className="h-4 w-4" strokeWidth={1.9} />
-                  Hapus Item Stok
-                </button>
-              )}
+              {/* Guarded Permanent Delete */}
+              <button
+                type="button"
+                disabled={eDeleting}
+                onClick={() =>
+                  setPendingAction({ kind: "deleteItem", item: editingItem })
+                }
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-danger-text/25 bg-danger-bg/65 text-xs font-semibold text-danger-text transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
+              >
+                <Trash2 className="h-4 w-4" strokeWidth={1.9} />
+                Hapus Item Stok
+              </button>
             </div>
           );
         })()}
@@ -2679,8 +2670,10 @@ export function MaterialsClient({
                         <button
                           type="button"
                           disabled={undoingWasteId !== null}
-                          onClick={() => void handleUndoWasteLog(log.id)}
-                          className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-pale-pink bg-card-white px-2.5 text-[10.5px] font-semibold text-burgundy transition-colors active:bg-pale-pink/40 disabled:opacity-50"
+                          onClick={() =>
+                            setPendingAction({ kind: "undoWaste", log })
+                          }
+                          className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-pale-pink bg-card-white px-2.5 text-[10.5px] font-semibold text-burgundy transition-all duration-150 active:scale-[0.97] active:bg-pale-pink/40 disabled:opacity-50"
                         >
                           {isUndoing ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -2698,6 +2691,112 @@ export function MaterialsClient({
           )}
         </div>
       </CenterModal>
+
+      {/* Unified 2-Step Verification Modal for Crucial Inventory Actions */}
+      {(() => {
+        if (!pendingAction) {
+          return (
+            <ConfirmActionModal
+              isOpen={false}
+              onClose={() => setPendingAction(null)}
+              onConfirm={() => {}}
+              title=""
+              details={[]}
+              confirmLabel=""
+            />
+          );
+        }
+
+        let title = "";
+        let tone: ConfirmActionTone = "danger";
+        let details: ConfirmActionDetail[] = [];
+        let impactNote = "";
+        let confirmLabel = "";
+        let loading = false;
+
+        if (pendingAction.kind === "undoWaste") {
+          const { log } = pendingAction;
+          title = "Batalkan Catatan Rusak?";
+          tone = "warning";
+          details = [
+            { label: "Bahan", value: log.itemName },
+            {
+              label: "Qty Dikembalikan",
+              value: `+${formatQty(log.qty)} ${log.unit}`,
+              highlight: true,
+            },
+            {
+              label: "Nilai FIFO Dikembalikan",
+              value: `+${formatIDR(log.fifoCost)}`,
+              highlight: true,
+            },
+          ];
+          impactNote =
+            "Stok FIFO akan dikembalikan dan Laba Bersih Beranda bertambah kembali sebesar nilai FIFO tersebut.";
+          confirmLabel = "Ya, Batalkan & Kembalikan";
+          loading = undoingWasteId === log.id;
+        } else if (pendingAction.kind === "deleteItem") {
+          const { item } = pendingAction;
+          title = "Hapus Item Stok Permanen?";
+          tone = "danger";
+          details = [
+            { label: "Nama Bahan", value: item.name },
+            {
+              label: "Sisa Stok Saat Ini",
+              value: `${formatQty(item.stockQty)} ${item.unit}`,
+              highlight: true,
+            },
+            {
+              label: "Harga FIFO Aktif",
+              value: `${formatIDR(item.unitPrice)}/${INVENTORY_UNIT_SHORT[item.unit]}`,
+            },
+          ];
+          impactNote =
+            "Item stok beserta seluruh kloter FIFO-nya akan dihapus permanen dari inventori studio.";
+          confirmLabel = "Ya, Hapus Permanen";
+          loading = eDeleting;
+        } else {
+          const { cat, itemCount } = pendingAction;
+          title = "Hapus Kategori Stok?";
+          tone = "danger";
+          details = [
+            { label: "Nama Kategori", value: cat.label },
+            {
+              label: "Jumlah Bahan",
+              value: `${itemCount} bahan`,
+              highlight: true,
+            },
+          ];
+          impactNote =
+            "Kategori akan dihapus dan bahan di dalamnya otomatis dipindah ke kategori Lainnya.";
+          confirmLabel = "Ya, Hapus Kategori";
+          loading = catBusyId === cat.id;
+        }
+
+        return (
+          <ConfirmActionModal
+            isOpen={true}
+            onClose={() => setPendingAction(null)}
+            onConfirm={async () => {
+              const current = pendingAction;
+              if (current.kind === "undoWaste") {
+                await handleUndoWasteLog(current.log.id);
+              } else if (current.kind === "deleteItem") {
+                await handleDelete();
+              } else {
+                await handleDeleteCategory(current.cat);
+              }
+              setPendingAction(null);
+            }}
+            title={title}
+            tone={tone}
+            details={details}
+            impactNote={impactNote}
+            confirmLabel={confirmLabel}
+            isLoading={loading}
+          />
+        );
+      })()}
     </>
   );
 }

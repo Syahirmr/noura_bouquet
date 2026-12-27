@@ -32,6 +32,7 @@ import {
   type ThemeMetadata,
 } from "@/lib/theme-utils";
 import { CenterModal } from "./CenterModal";
+import { ConfirmActionModal } from "./ConfirmActionModal";
 import { bustPwaThemeCache, useTheme } from "./ThemeProvider";
 
 type ThemeStudioSheetProps = {
@@ -332,10 +333,6 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
 
   const handleResetDefault = async () => {
     if (saving || compressing || resetting) return;
-    if (!confirmReset) {
-      setConfirmReset(true);
-      return;
-    }
 
     setResetting(true);
     setError(null);
@@ -444,12 +441,13 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
   };
 
   return (
-    <CenterModal
-      open={open}
-      onClose={handleClose}
-      title="Studio Tema & Latar"
-      subtitle="Atur warna dan foto latar dengan pratinjau langsung"
-    >
+    <>
+      <CenterModal
+        open={open}
+        onClose={handleClose}
+        title="Studio Tema & Latar"
+        subtitle="Atur warna dan foto latar dengan pratinjau langsung"
+      >
       {/* Sticky Mini Live Preview (Hybrid Option C) */}
       <div className="sticky -top-5 z-20 -mx-5 -mt-1 mb-4 border-b border-pale-pink/75 bg-card-white/95 px-5 pb-3 pt-1 backdrop-blur-sm">
         <div
@@ -1113,51 +1111,37 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
             {saving ? "Menyimpan Tema..." : "Simpan Tema"}
           </m.button>
 
-          <div className="flex items-center gap-2">
-            {confirmReset ? (
-              <>
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  transition={SPRING_TAP}
-                  disabled={busy}
-                  onClick={() => setConfirmReset(false)}
-                  className="min-h-[42px] flex-1 rounded-2xl border border-pale-pink bg-card-white px-3 text-xs font-semibold text-muted-plum"
-                >
-                  Batal
-                </m.button>
-                <m.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  transition={SPRING_TAP}
-                  disabled={busy}
-                  onClick={() => void handleResetDefault()}
-                  className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-danger-bg px-3 text-xs font-semibold text-danger-text disabled:opacity-60"
-                >
-                  {resetting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
-                  )}
-                  {resetting ? "Mereset..." : "Ya, Reset Default"}
-                </m.button>
-              </>
-            ) : (
-              <m.button
-                type="button"
-                whileTap={{ scale: 0.97 }}
-                transition={SPRING_TAP}
-                disabled={busy}
-                onClick={() => void handleResetDefault()}
-                className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-muted-plum transition-colors active:bg-pale-pink/40 disabled:opacity-60"
-              >
-                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.9} />
-                Reset ke Default
-              </m.button>
-            )}
-          </div>
+          <m.button
+            type="button"
+            whileTap={{ scale: 0.97 }}
+            transition={SPRING_TAP}
+            disabled={busy}
+            onClick={() => setConfirmReset(true)}
+            className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-muted-plum transition-all duration-150 active:scale-[0.97] active:bg-pale-pink/40 disabled:opacity-60"
+          >
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.9} />
+            Reset ke Default
+          </m.button>
         </div>
       </div>
     </CenterModal>
+
+      <ConfirmActionModal
+        isOpen={confirmReset}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={async () => {
+          await handleResetDefault();
+        }}
+        title="Reset Tema ke Default?"
+        tone="warning"
+        details={[
+          { label: "Tema Bawaan", value: "Noura Rose", highlight: true },
+          { label: "Wallpaper Foto", value: "Akan dihapus" },
+        ]}
+        impactNote="Semua warna custom, arah gradasi, dan foto wallpaper akan dikembalikan ke tema bawaan Noura Rose."
+        confirmLabel={resetting ? "Mereset..." : "Ya, Reset ke Default"}
+        isLoading={resetting}
+      />
+    </>
   );
 }
