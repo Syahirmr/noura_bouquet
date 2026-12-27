@@ -1,8 +1,8 @@
 "use client";
 
-import { AnimatePresence, m } from "framer-motion";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDockVisibility } from "./DockVisibilityContext";
 
@@ -11,6 +11,7 @@ type CenterModalProps = {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  closeOnBackdrop?: boolean;
   children: React.ReactNode;
 };
 
@@ -19,17 +20,29 @@ export function CenterModal({
   onClose,
   title,
   subtitle,
+  closeOnBackdrop = false,
   children,
 }: CenterModalProps) {
   const [mounted, setMounted] = useState(false);
+  const [isNudging, setIsNudging] = useState(false);
+  const nudgeTimerRef = useRef<number | null>(null);
+  const prefersReducedMotion = useReducedMotion();
   const { registerSheetOpen } = useDockVisibility();
 
   useEffect(() => {
     setMounted(true);
+    return () => {
+      if (nudgeTimerRef.current !== null) {
+        window.clearTimeout(nudgeTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setIsNudging(false);
+      return;
+    }
 
     const releaseDock = registerSheetOpen();
     const prevOverflow = document.body.style.overflow;
@@ -49,6 +62,22 @@ export function CenterModal({
     };
   }, [open, onClose, registerSheetOpen]);
 
+  const handleBackdropClick = () => {
+    if (closeOnBackdrop) {
+      onClose();
+      return;
+    }
+    if (prefersReducedMotion) return;
+    if (nudgeTimerRef.current !== null) {
+      window.clearTimeout(nudgeTimerRef.current);
+    }
+    setIsNudging(true);
+    nudgeTimerRef.current = window.setTimeout(() => {
+      setIsNudging(false);
+      nudgeTimerRef.current = null;
+    }, 180);
+  };
+
   if (!mounted) return null;
 
   return createPortal(
@@ -61,7 +90,7 @@ export function CenterModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           className="fixed inset-0 z-[999] flex items-center justify-center bg-[#1F1518]/55 p-4 backdrop-blur-md"
-          onClick={onClose}
+          onClick={handleBackdropClick}
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -69,12 +98,16 @@ export function CenterModal({
           <m.div
             key="center-modal-panel"
             initial={{ opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
+            animate={{
+              opacity: 1,
+              scale: isNudging ? 1.015 : 1,
+              y: 0,
+            }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{
               type: "spring",
-              stiffness: 460,
-              damping: 38,
+              stiffness: isNudging ? 560 : 460,
+              damping: isNudging ? 26 : 38,
               mass: 0.9,
             }}
             className="surface-modal relative max-h-[84dvh] w-full max-w-[392px] overflow-y-auto rounded-[28px] p-5 will-change-transform"

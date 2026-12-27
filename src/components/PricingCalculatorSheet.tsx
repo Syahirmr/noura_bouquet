@@ -38,6 +38,11 @@ import {
   type PricingLineInput,
 } from "@/lib/pricing-utils";
 import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
+import {
+  getQtyStep,
+  getQuickQtyPresets,
+  isFractionalUnit,
+} from "@/lib/unit-utils";
 import { CenterModal } from "./CenterModal";
 import { NumberTicker } from "./NumberTicker";
 
@@ -95,12 +100,6 @@ type PricingCalculatorSheetProps = {
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
 const LABOR_MINUTE_CHIPS = [15, 30, 45, 60] as const;
 const OVERHEAD_CHIPS = [0, 5, 10, 15] as const;
-const QUICK_FRACTION_CHIPS: ReadonlyArray<{ label: string; value: number }> = [
-  { label: "¼", value: 0.25 },
-  { label: "½", value: 0.5 },
-  { label: "¾", value: 0.75 },
-  { label: "1", value: 1 },
-];
 
 const UNIT_SHORT: Record<string, string> = {
   pcs: "pcs",
@@ -542,14 +541,15 @@ export function PricingCalculatorSheet({
     setMaterialSearch("");
   };
 
-  const handleStepQuickQty = (materialId: number, delta: number) => {
+  const handleStepQuickQty = (materialId: number, direction: -1 | 1) => {
     setQuickLines((prev) =>
       prev.map((l) => {
         if (l.materialId !== materialId) return l;
+        const step = getQtyStep(l.unit);
         const current = parseQtyValue(l.qtyStr);
         const next = Math.max(
-          0.25,
-          Math.round((current + delta) * 10000) / 10000,
+          step,
+          Math.round((current + direction * step) * 10000) / 10000,
         );
         return { ...l, qtyStr: String(next) };
       }),
@@ -1323,6 +1323,8 @@ export function PricingCalculatorSheet({
                       const unitShort = UNIT_SHORT[line.unit] ?? line.unit;
                       const needsManualPrice = line.unitPrice <= 0;
                       const currentQty = parseQtyValue(line.qtyStr);
+                      const linePresets = getQuickQtyPresets(line.unit);
+                      const lineFractional = isFractionalUnit(line.unit);
 
                       return (
                         <li
@@ -1345,7 +1347,7 @@ export function PricingCalculatorSheet({
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleStepQuickQty(line.materialId, -0.5)
+                                  handleStepQuickQty(line.materialId, -1)
                                 }
                                 aria-label={`Kurangi jumlah ${line.name}`}
                                 className="flex h-7 w-7 items-center justify-center rounded-lg border border-pale-pink bg-blush-canvas text-burgundy-dark"
@@ -1354,13 +1356,15 @@ export function PricingCalculatorSheet({
                               </button>
                               <input
                                 type="text"
-                                inputMode="decimal"
+                                inputMode={
+                                  lineFractional ? "decimal" : "numeric"
+                                }
                                 aria-label={`Jumlah ${line.name}`}
                                 value={line.qtyStr}
                                 onChange={(e) => {
-                                  const next = sanitizeDecimalTyping(
-                                    e.target.value,
-                                  );
+                                  const next = lineFractional
+                                    ? sanitizeDecimalTyping(e.target.value)
+                                    : e.target.value.replace(/[^\d]/g, "");
                                   setQuickLines((prev) =>
                                     prev.map((l) =>
                                       l.materialId === line.materialId
@@ -1394,10 +1398,10 @@ export function PricingCalculatorSheet({
                             </div>
                           </div>
 
-                          {/* Fractional quick chips (¼ ½ ¾ 1) + line subtotal */}
+                          {/* Unit-aware quick chips + line subtotal */}
                           <div className="mt-2 flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1">
-                              {QUICK_FRACTION_CHIPS.map((chip) => {
+                              {linePresets.map((chip) => {
                                 const active = currentQty === chip.value;
                                 return (
                                   <button

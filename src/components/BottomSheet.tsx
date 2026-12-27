@@ -4,10 +4,11 @@ import {
   AnimatePresence,
   m,
   useDragControls,
+  useReducedMotion,
   type PanInfo,
 } from "framer-motion";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDockVisibility } from "./DockVisibilityContext";
 
@@ -16,6 +17,7 @@ type BottomSheetProps = {
   onClose: () => void;
   title: string;
   subtitle?: string;
+  closeOnBackdrop?: boolean;
   children: React.ReactNode;
 };
 
@@ -24,18 +26,30 @@ export function BottomSheet({
   onClose,
   title,
   subtitle,
+  closeOnBackdrop = false,
   children,
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(false);
+  const [isNudging, setIsNudging] = useState(false);
+  const nudgeTimerRef = useRef<number | null>(null);
+  const prefersReducedMotion = useReducedMotion();
   const dragControls = useDragControls();
   const { registerSheetOpen } = useDockVisibility();
 
   useEffect(() => {
     setMounted(true);
+    return () => {
+      if (nudgeTimerRef.current !== null) {
+        window.clearTimeout(nudgeTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setIsNudging(false);
+      return;
+    }
 
     const releaseDock = registerSheetOpen();
     const prevOverflow = document.body.style.overflow;
@@ -64,6 +78,22 @@ export function BottomSheet({
     }
   };
 
+  const handleBackdropClick = () => {
+    if (closeOnBackdrop) {
+      onClose();
+      return;
+    }
+    if (prefersReducedMotion) return;
+    if (nudgeTimerRef.current !== null) {
+      window.clearTimeout(nudgeTimerRef.current);
+    }
+    setIsNudging(true);
+    nudgeTimerRef.current = window.setTimeout(() => {
+      setIsNudging(false);
+      nudgeTimerRef.current = null;
+    }, 180);
+  };
+
   if (!mounted) return null;
 
   return createPortal(
@@ -76,7 +106,7 @@ export function BottomSheet({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           className="fixed inset-0 z-[999] flex items-end justify-center bg-[#1F1518]/55 px-2.5 pb-2.5 backdrop-blur-md"
-          onClick={onClose}
+          onClick={handleBackdropClick}
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -90,12 +120,16 @@ export function BottomSheet({
             dragElastic={{ top: 0.08, bottom: 0.65 }}
             onDragEnd={handleDragEnd}
             initial={{ y: 48, opacity: 0.7, scale: 0.985 }}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
+            animate={{
+              y: 0,
+              opacity: 1,
+              scale: isNudging ? 1.015 : 1,
+            }}
             exit={{ y: 64, opacity: 0, scale: 0.98 }}
             transition={{
               type: "spring",
-              stiffness: 430,
-              damping: 38,
+              stiffness: isNudging ? 540 : 430,
+              damping: isNudging ? 26 : 38,
               mass: 0.9,
             }}
             className="surface-modal max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-[30px] px-5 pb-[calc(1.4rem+env(safe-area-inset-bottom))] pt-2.5 will-change-transform"

@@ -7,11 +7,14 @@ import {
   Calculator,
   Calendar,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   History,
   Layers,
   Loader2,
+  Minus,
   Package,
   Pencil,
   Plus,
@@ -45,6 +48,7 @@ import {
   type MarginHealthStatus,
 } from "@/lib/pricing-utils";
 import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
+import { getQtyStep, isFractionalUnit } from "@/lib/unit-utils";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
 import { MaterialWasteModal } from "./MaterialWasteModal";
@@ -127,7 +131,6 @@ const PAGE_SIZE_OPTIONS: { value: PageSizeOption; label: string }[] = [
 ];
 
 const PAGE_SIZE_STORAGE_KEY = "noura_stok_page_size";
-const QUICK_DELTAS = [-1, -0.5, 0.5, 1, 10] as const;
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
 
 function parseIntInput(raw: string): number {
@@ -381,7 +384,11 @@ export function MaterialsClient({
   const [rTotalStr, setRTotalStr] = useState("");
   const [rSaving, setRSaving] = useState(false);
   const [eSaving, setESaving] = useState(false);
-  const [eAdjusting, setEAdjusting] = useState(false);
+  const [editInfoOpen, setEditInfoOpen] = useState(false);
+  const [opnameOpen, setOpnameOpen] = useState(false);
+  const [opnameQtyStr, setOpnameQtyStr] = useState("0");
+  const [opnameConfirm, setOpnameConfirm] = useState(false);
+  const [opnameSaving, setOpnameSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [eDeleting, setEDeleting] = useState(false);
   const [eError, setEError] = useState<string | null>(null);
@@ -418,6 +425,10 @@ export function MaterialsClient({
     setRDate(todayWib);
     setRQtyStr("");
     setRTotalStr("");
+    setEditInfoOpen(false);
+    setOpnameOpen(false);
+    setOpnameQtyStr(String(roundQty(item.stockQty)));
+    setOpnameConfirm(false);
     setConfirmDelete(false);
     setEError(null);
   };
@@ -605,15 +616,22 @@ export function MaterialsClient({
     }
   };
 
-  const handleQuickAdjust = async (delta: number) => {
-    if (!editingItem || eAdjusting || eSaving) return;
-    setEAdjusting(true);
+  const handleSaveOpname = async () => {
+    if (!editingItem || opnameSaving || eSaving) return;
+    const targetStock = roundQty(parseDecimalInput(opnameQtyStr));
+    const currentStock = roundQty(editingItem.stockQty);
+    if (roundQty(targetStock - currentStock) === 0) {
+      setOpnameConfirm(false);
+      return;
+    }
+
+    setOpnameSaving(true);
     setEError(null);
     try {
       const res = await fetch(`/api/inventory/${editingItem.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ adjustDelta: delta }),
+        body: JSON.stringify({ stockQty: targetStock }),
       });
 
       const data = (await res.json().catch(() => null)) as {
@@ -622,18 +640,21 @@ export function MaterialsClient({
       } | null;
 
       if (!res.ok || !data?.item) {
-        setEError(data?.error ?? "Gagal mengubah jumlah stok.");
+        setEError(data?.error ?? "Gagal menyimpan koreksi opname stok.");
         return;
       }
 
       setEditingItem(data.item);
       setEStockStr(String(roundQty(data.item.stockQty)));
+      setOpnameQtyStr(String(roundQty(data.item.stockQty)));
       setEUnitPriceStr(String(data.item.unitPrice));
+      setOpnameConfirm(false);
+      setOpnameOpen(false);
       router.refresh();
     } catch {
       setEError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
-      setEAdjusting(false);
+      setOpnameSaving(false);
     }
   };
 
@@ -716,6 +737,8 @@ export function MaterialsClient({
 
       setEditingItem(data.item);
       setEStockStr(String(roundQty(data.item.stockQty)));
+      setOpnameQtyStr(String(roundQty(data.item.stockQty)));
+      setOpnameConfirm(false);
       setEUnitPriceStr(String(data.item.unitPrice));
       setETotalStr(String(data.item.lastPurchaseTotal));
       setRestockOpen(false);
@@ -750,7 +773,7 @@ export function MaterialsClient({
           name: trimmedName,
           category: eCategory,
           unit: eUnit,
-          stockQty: parseDecimalInput(eStockStr),
+          stockQty: roundQty(editingItem.stockQty),
           minStock: parseDecimalInput(eMinStockStr),
           lastPurchaseTotal: parseIntInput(eTotalStr),
           unitPrice: parseIntInput(eUnitPriceStr),
@@ -1595,83 +1618,437 @@ export function MaterialsClient({
         open={editingItem !== null}
         onClose={() => {
           setEditingItem(null);
+          setEditInfoOpen(false);
+          setOpnameOpen(false);
+          setOpnameConfirm(false);
           setConfirmDelete(false);
           setEError(null);
         }}
         title="Kelola Stok"
         subtitle={editingItem?.name}
       >
-        {editingItem && (
-          <div className="space-y-4">
-            {/* Quick Stock Adjustment Panel */}
-            <div className="rounded-2xl border border-pale-pink/90 bg-blush-canvas/85 p-3.5">
-              <div className="mb-2.5 flex items-center justify-between">
-                <span className="text-xs font-semibold text-muted-plum">
-                  Sisa Stok Saat Ini
-                </span>
-                <span className="text-base font-bold text-burgundy-dark tabular-nums">
-                  {formatQty(editingItem.stockQty)}{" "}
-                  <span className="text-xs font-medium text-muted-plum">
-                    {editingItem.unit}
-                  </span>
-                </span>
+        {editingItem && (() => {
+          const itemFractional = isFractionalUnit(editingItem.unit);
+          const itemStep = getQtyStep(editingItem.unit);
+          const unitShort = INVENTORY_UNIT_SHORT[editingItem.unit];
+          const currentStock = roundQty(editingItem.stockQty);
+          const targetOpnameQty = roundQty(parseDecimalInput(opnameQtyStr));
+          const opnameDelta = roundQty(targetOpnameQty - currentStock);
+          const activeBatches = sortBatchesFifo(editingItem.batches).filter(
+            (b) => b.remainingQty > 0,
+          );
+
+          return (
+            <div className="space-y-3.5">
+              {/* Part 1: Header & Current Stock Summary */}
+              <div className="rounded-2xl border border-pale-pink/90 bg-blush-canvas/85 p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-[11px] font-semibold text-muted-plum">
+                      Sisa Stok Saat Ini
+                    </span>
+                    <p className="mt-0.5 text-xl font-bold text-burgundy-dark tabular-nums">
+                      {formatQty(editingItem.stockQty)}{" "}
+                      <span className="text-xs font-medium text-muted-plum">
+                        {editingItem.unit}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[11px] font-semibold text-muted-plum">
+                      Harga FIFO Aktif
+                    </span>
+                    <p className="mt-0.5 text-sm font-bold text-burgundy tabular-nums">
+                      {formatIDR(editingItem.unitPrice)}/{unitShort}
+                    </p>
+                  </div>
+                </div>
               </div>
 
-              <div className="grid grid-cols-5 gap-1.5">
-                {QUICK_DELTAS.map((delta) => {
-                  const isNeg = delta < 0;
-                  const label =
-                    delta > 0 ? `+${formatQty(delta)}` : formatQty(delta);
-                  return (
-                    <m.button
-                      key={delta}
-                      type="button"
-                      whileTap={{ scale: 0.93 }}
-                      transition={SPRING_TAP}
-                      disabled={eAdjusting || eSaving}
-                      onClick={() => void handleQuickAdjust(delta)}
-                      className={`min-h-[40px] rounded-xl border text-xs font-bold tabular-nums disabled:opacity-50 ${
-                        isNeg
-                          ? "border-danger-text/20 bg-danger-bg/70 text-danger-text"
-                          : "border-rose-gold/35 bg-card-white text-burgundy shadow-sm"
-                      }`}
+              {/* Part 2: Quick Correct-Door Actions */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={editingItem.stockQty <= 0}
+                  onClick={() => {
+                    const target = editingItem;
+                    setEditingItem(null);
+                    setWasteTarget(target);
+                  }}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-danger-text/25 bg-danger-bg/70 px-3 text-xs font-semibold text-danger-text transition-transform duration-150 active:scale-[0.97] disabled:opacity-45"
+                >
+                  <Scissors className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} />
+                  Catat Bahan Rusak
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditInfoOpen((prev) => !prev);
+                    setEError(null);
+                  }}
+                  aria-expanded={editInfoOpen}
+                  className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border px-3 text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
+                    editInfoOpen
+                      ? "border-burgundy bg-burgundy text-blush-canvas shadow-sm"
+                      : "border-pale-pink bg-card-white text-burgundy-dark"
+                  }`}
+                >
+                  <Pencil className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                  Edit Info Bahan
+                </button>
+              </div>
+
+              {/* Collapsible Metadata Edit Form (toggled by Edit Info Bahan) */}
+              {editInfoOpen && (
+                <form
+                  onSubmit={handleEditSubmit}
+                  className="space-y-3 rounded-2xl border border-pale-pink/90 bg-card-white p-3.5"
+                >
+                  <div>
+                    <label
+                      htmlFor="edit-inv-name"
+                      className="mb-1 block text-xs font-semibold text-burgundy-dark"
                     >
-                      {label}
-                    </m.button>
-                  );
-                })}
-              </div>
+                      Nama Bahan
+                    </label>
+                    <input
+                      id="edit-inv-name"
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={eName}
+                      onChange={(e) => setEName(e.target.value)}
+                      className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+                    />
+                  </div>
 
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <p className="text-[10.5px] text-muted-plum">
-                  Pengurangan otomatis memotong kloter paling lama.
-                </p>
-                {editingItem.stockQty > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = editingItem;
-                      setEditingItem(null);
-                      setWasteTarget(target);
-                    }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-text/20 bg-danger-bg/70 px-2.5 py-1 text-[10.5px] font-semibold text-danger-text"
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="edit-inv-cat"
+                        className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                      >
+                        Kategori
+                      </label>
+                      <select
+                        id="edit-inv-cat"
+                        value={eCategory}
+                        onChange={(e) => setECategory(e.target.value)}
+                        className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+                      >
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.slug}>
+                            {cat.label}
+                          </option>
+                        ))}
+                        {!categoryLabelMap.has(eCategory) && (
+                          <option value={eCategory}>
+                            {formatCategoryFallbackLabel(eCategory)}
+                          </option>
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="edit-inv-unit"
+                        className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                      >
+                        Satuan
+                      </label>
+                      <select
+                        id="edit-inv-unit"
+                        value={eUnit}
+                        onChange={(e) =>
+                          setEUnit(e.target.value as InventoryUnit)
+                        }
+                        className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+                      >
+                        {INVENTORY_UNITS.map((unit) => (
+                          <option key={unit} value={unit}>
+                            {unit}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label
+                        htmlFor="edit-inv-min"
+                        className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                      >
+                        Batas Menipis ({eUnit})
+                      </label>
+                      <input
+                        id="edit-inv-min"
+                        type="text"
+                        inputMode={
+                          isFractionalUnit(eUnit) ? "decimal" : "numeric"
+                        }
+                        value={eMinStockStr}
+                        onChange={(e) =>
+                          setEMinStockStr(sanitizeDecimalTyping(e.target.value))
+                        }
+                        className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="edit-inv-unitprice"
+                        className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                      >
+                        Harga /{INVENTORY_UNIT_SHORT[eUnit]} (Rp)
+                      </label>
+                      <input
+                        id="edit-inv-unitprice"
+                        type="text"
+                        inputMode="numeric"
+                        value={eUnitPriceStr}
+                        onChange={(e) =>
+                          setEUnitPriceStr(e.target.value.replace(/[^\d]/g, ""))
+                        }
+                        className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="edit-inv-total"
+                      className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                    >
+                      Harga Total Beli Terakhir (Rp)
+                    </label>
+                    <input
+                      id="edit-inv-total"
+                      type="text"
+                      inputMode="numeric"
+                      value={eTotalStr}
+                      onChange={(e) => {
+                        const nextTotal = e.target.value.replace(/[^\d]/g, "");
+                        setETotalStr(nextTotal);
+                        const qty = parseDecimalInput(eStockStr);
+                        if (qty > 0) {
+                          setEUnitPriceStr(
+                            String(Math.round(parseIntInput(nextTotal) / qty)),
+                          );
+                        }
+                      }}
+                      className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="edit-inv-notes"
+                      className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                    >
+                      Catatan (Opsional)
+                    </label>
+                    <input
+                      id="edit-inv-notes"
+                      type="text"
+                      maxLength={200}
+                      value={eNotes}
+                      onChange={(e) => setENotes(e.target.value)}
+                      placeholder="Warna, merek, atau supplier favorit"
+                      className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
+                    />
+                  </div>
+
+                  <m.button
+                    type="submit"
+                    whileTap={{ scale: 0.97 }}
+                    transition={SPRING_TAP}
+                    disabled={eSaving || opnameSaving || eDeleting}
+                    className="btn-burgundy flex h-11 w-full items-center justify-center gap-2 rounded-2xl px-4 text-xs font-semibold text-card-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
                   >
-                    <Scissors className="h-3 w-3" strokeWidth={2} />
-                    Catat Rusak
-                  </button>
+                    {eSaving ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Check className="h-4 w-4" strokeWidth={2.2} />
+                    )}
+                    Simpan Info Bahan
+                  </m.button>
+                </form>
+              )}
+
+              {/* Part 3: Collapsible Opname / Koreksi Stok Manual Accordion */}
+              <div className="overflow-hidden rounded-2xl border border-pale-pink/90 bg-card-white">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpnameOpen((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        setOpnameQtyStr(String(currentStock));
+                        setOpnameConfirm(false);
+                      }
+                      return next;
+                    });
+                    setEError(null);
+                  }}
+                  aria-expanded={opnameOpen}
+                  className="flex min-h-[46px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+                >
+                  <span className="inline-flex items-center gap-2 text-xs font-bold text-burgundy-dark">
+                    <ClipboardCheck
+                      className="h-4 w-4 text-burgundy"
+                      strokeWidth={2}
+                    />
+                    Opname / Koreksi Stok Manual
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-muted-plum transition-transform duration-200 ${
+                      opnameOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {opnameOpen && (
+                  <div className="space-y-3 border-t border-pale-pink/75 bg-blush-canvas/55 px-3.5 py-3">
+                    <p className="rounded-xl border border-pale-pink/80 bg-card-white/90 px-3 py-2 text-[11px] leading-snug text-muted-plum">
+                      Khusus samakan stok dengan hitungan rak fisik. Untuk beli
+                      baru pakai menu{" "}
+                      <strong className="font-semibold text-burgundy-dark">
+                        Belanja
+                      </strong>
+                      ; untuk bahan sobek/gagal pakai{" "}
+                      <strong className="font-semibold text-danger-text">
+                        Catat Rusak
+                      </strong>
+                      .
+                    </p>
+
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="opname-physical-qty"
+                          className="text-xs font-semibold text-burgundy-dark"
+                        >
+                          Stok Fisik Sebenarnya ({editingItem.unit})
+                        </label>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold tabular-nums ${
+                            opnameDelta === 0
+                              ? "bg-pale-pink/60 text-muted-plum"
+                              : opnameDelta < 0
+                                ? "bg-danger-bg text-danger-text"
+                                : "bg-profit-bg text-profit-text"
+                          }`}
+                        >
+                          {opnameDelta === 0
+                            ? "Sesuai sistem"
+                            : `Selisih: ${opnameDelta > 0 ? "+" : "−"}${formatQty(Math.abs(opnameDelta))} ${unitShort}`}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={targetOpnameQty <= 0 || opnameSaving}
+                          onClick={() => {
+                            const next = roundQty(
+                              Math.max(0, targetOpnameQty - itemStep),
+                            );
+                            setOpnameQtyStr(String(next));
+                            setOpnameConfirm(false);
+                          }}
+                          aria-label={`Kurangi ${itemStep} ${editingItem.unit}`}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-pale-pink bg-card-white text-burgundy-dark transition-transform duration-150 active:scale-[0.95] disabled:opacity-35"
+                        >
+                          <Minus className="h-4 w-4" strokeWidth={2.2} />
+                        </button>
+
+                        <input
+                          id="opname-physical-qty"
+                          type="text"
+                          inputMode={itemFractional ? "decimal" : "numeric"}
+                          value={opnameQtyStr}
+                          onChange={(e) => {
+                            const nextVal = itemFractional
+                              ? sanitizeDecimalTyping(e.target.value)
+                              : e.target.value.replace(/[^\d]/g, "");
+                            setOpnameQtyStr(nextVal);
+                            setOpnameConfirm(false);
+                          }}
+                          className="h-11 flex-1 rounded-2xl border border-pale-pink bg-card-white px-3 text-center text-sm font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold"
+                        />
+
+                        <button
+                          type="button"
+                          disabled={opnameSaving}
+                          onClick={() => {
+                            const next = roundQty(targetOpnameQty + itemStep);
+                            setOpnameQtyStr(String(next));
+                            setOpnameConfirm(false);
+                          }}
+                          aria-label={`Tambah ${itemStep} ${editingItem.unit}`}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-pale-pink bg-card-white text-burgundy-dark transition-transform duration-150 active:scale-[0.95] disabled:opacity-35"
+                        >
+                          <Plus className="h-4 w-4" strokeWidth={2.2} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {opnameConfirm && opnameDelta !== 0 ? (
+                      <div className="space-y-2 rounded-xl border border-amber-300/75 bg-amber-50/90 p-3">
+                        <p className="text-xs font-semibold text-amber-900 tabular-nums">
+                          Yakin ubah stok dari{" "}
+                          <strong>
+                            {formatQty(currentStock)} {unitShort}
+                          </strong>{" "}
+                          ke{" "}
+                          <strong>
+                            {formatQty(targetOpnameQty)} {unitShort}
+                          </strong>
+                          ?
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={opnameSaving}
+                            onClick={() => setOpnameConfirm(false)}
+                            className="min-h-[40px] flex-1 rounded-xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy-dark transition-transform duration-150 active:scale-[0.97]"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={opnameSaving}
+                            onClick={() => void handleSaveOpname()}
+                            className="btn-burgundy flex min-h-[40px] flex-[1.4] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
+                          >
+                            {opnameSaving ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
+                            )}
+                            Ya, Simpan Koreksi
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={opnameDelta === 0 || opnameSaving}
+                        onClick={() => setOpnameConfirm(true)}
+                        className="btn-burgundy flex h-11 w-full items-center justify-center gap-1.5 rounded-2xl px-4 text-xs font-semibold transition-transform duration-150 active:scale-[0.97] disabled:opacity-45"
+                      >
+                        <Check className="h-4 w-4" strokeWidth={2.2} />
+                        Simpan Koreksi Stok
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
 
-            {/* Active FIFO Batches + Inline + Restock Section */}
-            {(() => {
-              const activeBatches = sortBatchesFifo(editingItem.batches).filter(
-                (b) => b.remainingQty > 0,
-              );
-              const unitShort = INVENTORY_UNIT_SHORT[editingItem.unit];
-
-              return (
-                <div className="rounded-2xl border border-pale-pink/90 bg-card-white p-3">
+              {/* Active FIFO Batches + Inline + Restock Section */}
+              <div className="rounded-2xl border border-pale-pink/90 bg-card-white p-3">
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
                       <Layers className="h-3.5 w-3.5 text-burgundy" />
@@ -1729,7 +2106,7 @@ export function MaterialsClient({
                           <input
                             id="restock-qty"
                             type="text"
-                            inputMode="decimal"
+                            inputMode={itemFractional ? "decimal" : "numeric"}
                             value={rQtyStr}
                             onChange={(e) =>
                               setRQtyStr(sanitizeDecimalTyping(e.target.value))
@@ -1780,7 +2157,7 @@ export function MaterialsClient({
                           type="button"
                           disabled={rSaving}
                           onClick={() => void handleSaveRestockBatch()}
-                          className="btn-burgundy flex min-h-[36px] flex-[1.5] items-center justify-center gap-1.5 rounded-xl px-3 text-[11px] font-semibold text-blush-canvas disabled:opacity-60"
+                          className="btn-burgundy flex min-h-[36px] flex-[1.5] items-center justify-center gap-1.5 rounded-xl px-3 text-[11px] font-semibold text-blush-canvas transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
                         >
                           {rSaving ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1895,186 +2272,6 @@ export function MaterialsClient({
                     })}
                   </ul>
                   )}
-                </div>
-              );
-            })()}
-
-            <form onSubmit={handleEditSubmit} className="space-y-3.5">
-              <div>
-                <label
-                  htmlFor="edit-inv-name"
-                  className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                >
-                  Nama Bahan
-                </label>
-                <input
-                  id="edit-inv-name"
-                  type="text"
-                  required
-                  maxLength={100}
-                  value={eName}
-                  onChange={(e) => setEName(e.target.value)}
-                  className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="edit-inv-cat"
-                    className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                  >
-                    Kategori
-                  </label>
-                  <select
-                    id="edit-inv-cat"
-                    value={eCategory}
-                    onChange={(e) => setECategory(e.target.value)}
-                    className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat.id} value={cat.slug}>
-                        {cat.label}
-                      </option>
-                    ))}
-                    {!categoryLabelMap.has(eCategory) && (
-                      <option value={eCategory}>
-                        {formatCategoryFallbackLabel(eCategory)}
-                      </option>
-                    )}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="edit-inv-unit"
-                    className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                  >
-                    Satuan
-                  </label>
-                  <select
-                    id="edit-inv-unit"
-                    value={eUnit}
-                    onChange={(e) => setEUnit(e.target.value as InventoryUnit)}
-                    className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
-                  >
-                    {INVENTORY_UNITS.map((unit) => (
-                      <option key={unit} value={unit}>
-                        {unit}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <p className="rounded-xl bg-pale-pink/35 px-3 py-2 text-[11px] leading-snug text-muted-plum">
-                Tips: pita bisa pakai &ldquo;meter&rdquo;, lem tembak pakai
-                &ldquo;batang&rdquo; biar gampang potong ¼ atau ½.
-              </p>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="edit-inv-qty"
-                    className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                  >
-                    Sisa Stok ({eUnit})
-                  </label>
-                  <input
-                    id="edit-inv-qty"
-                    type="text"
-                    inputMode="decimal"
-                    value={eStockStr}
-                    onChange={(e) =>
-                      setEStockStr(sanitizeDecimalTyping(e.target.value))
-                    }
-                    className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="edit-inv-min"
-                    className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                  >
-                    Batas Menipis
-                  </label>
-                  <input
-                    id="edit-inv-min"
-                    type="text"
-                    inputMode="decimal"
-                    value={eMinStockStr}
-                    onChange={(e) =>
-                      setEMinStockStr(sanitizeDecimalTyping(e.target.value))
-                    }
-                    className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label
-                    htmlFor="edit-inv-total"
-                    className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                  >
-                    Harga Total (Rp)
-                  </label>
-                  <input
-                    id="edit-inv-total"
-                    type="text"
-                    inputMode="numeric"
-                    value={eTotalStr}
-                    onChange={(e) => {
-                      const nextTotal = e.target.value.replace(/[^\d]/g, "");
-                      setETotalStr(nextTotal);
-                      const qty = parseDecimalInput(eStockStr);
-                      if (qty > 0) {
-                        setEUnitPriceStr(
-                          String(Math.round(parseIntInput(nextTotal) / qty)),
-                        );
-                      }
-                    }}
-                    className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="edit-inv-unitprice"
-                    className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                  >
-                    Harga /{INVENTORY_UNIT_SHORT[eUnit]} (Rp)
-                  </label>
-                  <input
-                    id="edit-inv-unitprice"
-                    type="text"
-                    inputMode="numeric"
-                    value={eUnitPriceStr}
-                    onChange={(e) =>
-                      setEUnitPriceStr(e.target.value.replace(/[^\d]/g, ""))
-                    }
-                    className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="edit-inv-notes"
-                  className="mb-1 block text-xs font-semibold text-burgundy-dark"
-                >
-                  Catatan (Opsional)
-                </label>
-                <input
-                  id="edit-inv-notes"
-                  type="text"
-                  maxLength={200}
-                  value={eNotes}
-                  onChange={(e) => setENotes(e.target.value)}
-                  placeholder="Warna, merek, atau supplier favorit"
-                  className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
-                />
               </div>
 
               {eError && (
@@ -2083,59 +2280,44 @@ export function MaterialsClient({
                 </p>
               )}
 
-              <m.button
-                type="submit"
-                whileTap={{ scale: 0.97 }}
-                transition={SPRING_TAP}
-                disabled={eSaving || eAdjusting || eDeleting}
-                className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold text-card-white disabled:opacity-60"
-              >
-                {eSaving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Check className="h-4 w-4" strokeWidth={2.2} />
-                )}
-                Simpan Perubahan
-              </m.button>
-            </form>
-
-            {/* Confirmed Delete */}
-            {confirmDelete ? (
-              <div className="flex items-center gap-2 pt-1">
+              {/* Confirmed Delete */}
+              {confirmDelete ? (
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={eDeleting}
+                    onClick={() => setConfirmDelete(false)}
+                    className="min-h-[44px] flex-1 rounded-2xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy-dark transition-transform duration-150 active:scale-[0.97]"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={eDeleting}
+                    onClick={() => void handleDelete()}
+                    className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-danger-text text-xs font-semibold text-card-white transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
+                  >
+                    {eDeleting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
+                    Yakin Hapus
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
-                  disabled={eDeleting}
-                  onClick={() => setConfirmDelete(false)}
-                  className="min-h-[44px] flex-1 rounded-2xl border border-pale-pink bg-card-white text-xs font-semibold text-burgundy-dark"
+                  onClick={() => setConfirmDelete(true)}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-danger-text/25 bg-danger-bg/65 text-xs font-semibold text-danger-text transition-transform duration-150 active:scale-[0.97]"
                 >
-                  Batal
+                  <Trash2 className="h-4 w-4" strokeWidth={1.9} />
+                  Hapus Item Stok
                 </button>
-                <button
-                  type="button"
-                  disabled={eDeleting}
-                  onClick={() => void handleDelete()}
-                  className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-danger-text text-xs font-semibold text-card-white disabled:opacity-60"
-                >
-                  {eDeleting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-4 w-4" />
-                  )}
-                  Yakin Hapus
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-danger-text/25 bg-danger-bg/65 text-xs font-semibold text-danger-text"
-              >
-                <Trash2 className="h-4 w-4" strokeWidth={1.9} />
-                Hapus Item Stok
-              </button>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
       </CenterModal>
 
       {/* Portaled + Tambah Stok Modal */}

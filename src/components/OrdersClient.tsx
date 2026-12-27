@@ -12,6 +12,7 @@ import {
   Copy,
   Loader2,
   MessageSquareQuote,
+  Minus,
   PackageCheck,
   Pencil,
   Plus,
@@ -45,6 +46,11 @@ import {
   type PickupBucket,
 } from "@/lib/po-utils";
 import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
+import {
+  getQtyStep,
+  getQuickQtyPresets,
+  isFractionalUnit,
+} from "@/lib/unit-utils";
 import { BillingSheet } from "./BillingSheet";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
@@ -152,13 +158,6 @@ type DraftMiscCostRow = {
 };
 
 const SPRING_TAP = { type: "spring" as const, stiffness: 420, damping: 30 };
-
-const FRACTION_CHIPS: { label: string; value: number }[] = [
-  { label: "¼", value: 0.25 },
-  { label: "½", value: 0.5 },
-  { label: "¾", value: 0.75 },
-  { label: "1", value: 1 },
-];
 
 const QUICK_MISC_CHIPS: { chipLabel: string; label: string; amount: number }[] =
   [
@@ -742,11 +741,15 @@ export function OrdersClient({
     setCogsManuallyEdited(false);
   };
 
-  const handleBumpLineQty = (inventoryItemId: number, delta: number) => {
+  const handleBumpLineQty = (inventoryItemId: number, direction: -1 | 1) => {
     setMaterialLines((prev) =>
       prev.map((line) => {
         if (line.inventoryItemId !== inventoryItemId) return line;
-        const next = Math.max(0.25, roundQty(parseDecimalQty(line.qtyStr) + delta));
+        const step = getQtyStep(line.unit);
+        const next = Math.max(
+          step,
+          roundQty(parseDecimalQty(line.qtyStr) + direction * step),
+        );
         return { ...line, qtyStr: String(next) };
       }),
     );
@@ -2092,59 +2095,80 @@ export function OrdersClient({
                         </div>
                       )}
 
-                      {/* Fraction Quick-Chips + Decimal Qty Input */}
-                      <div className="mt-2 flex flex-wrap items-center gap-1">
-                        {FRACTION_CHIPS.map((chip) => {
-                          const isSelected = qtyNum === chip.value;
-                          return (
-                            <button
-                              key={chip.label}
-                              type="button"
-                              onClick={() =>
-                                handleSetLineQty(
-                                  line.inventoryItemId,
-                                  String(chip.value),
-                                )
-                              }
-                              className={`min-h-[30px] min-w-[30px] rounded-lg border px-2 text-[11px] font-bold transition-colors ${
-                                isSelected
-                                  ? "border-burgundy bg-piggy-pink/65 text-burgundy"
-                                  : "border-pale-pink bg-blush-canvas text-burgundy-dark"
-                              }`}
-                            >
-                              {chip.label}
-                            </button>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleBumpLineQty(line.inventoryItemId, 1)
-                          }
-                          className="min-h-[30px] rounded-lg border border-pale-pink bg-blush-canvas px-2 text-[11px] font-bold text-burgundy"
-                        >
-                          +1
-                        </button>
+                      {/* Unit-Aware Quick-Chips + Stepper Qty Input */}
+                      {(() => {
+                        const linePresets = getQuickQtyPresets(line.unit);
+                        const lineFractional = isFractionalUnit(line.unit);
+                        return (
+                          <div className="mt-2 flex flex-wrap items-center gap-1">
+                            {linePresets.map((chip) => {
+                              const isSelected = qtyNum === chip.value;
+                              return (
+                                <button
+                                  key={chip.label}
+                                  type="button"
+                                  onClick={() =>
+                                    handleSetLineQty(
+                                      line.inventoryItemId,
+                                      String(chip.value),
+                                    )
+                                  }
+                                  className={`min-h-[30px] min-w-[30px] rounded-lg border px-2 text-[11px] font-bold transition-colors ${
+                                    isSelected
+                                      ? "border-burgundy bg-piggy-pink/65 text-burgundy"
+                                      : "border-pale-pink bg-blush-canvas text-burgundy-dark"
+                                  }`}
+                                >
+                                  {chip.label}
+                                </button>
+                              );
+                            })}
 
-                        <div className="ml-auto flex items-center gap-1">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            value={line.qtyStr}
-                            onChange={(e) =>
-                              handleSetLineQty(
-                                line.inventoryItemId,
-                                sanitizeDecimalTyping(e.target.value),
-                              )
-                            }
-                            aria-label={`Jumlah ${line.name}`}
-                            className="h-[30px] w-16 rounded-lg border border-pale-pink bg-blush-canvas/80 px-2 text-center text-xs font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
-                          />
-                          <span className="text-[10px] font-medium text-muted-plum">
-                            {unitShort}
-                          </span>
-                        </div>
-                      </div>
+                            <div className="ml-auto flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleBumpLineQty(line.inventoryItemId, -1)
+                                }
+                                aria-label={`Kurangi jumlah ${line.name}`}
+                                className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-pale-pink bg-blush-canvas text-burgundy-dark"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <input
+                                type="text"
+                                inputMode={
+                                  lineFractional ? "decimal" : "numeric"
+                                }
+                                value={line.qtyStr}
+                                onChange={(e) =>
+                                  handleSetLineQty(
+                                    line.inventoryItemId,
+                                    lineFractional
+                                      ? sanitizeDecimalTyping(e.target.value)
+                                      : e.target.value.replace(/[^\d]/g, ""),
+                                  )
+                                }
+                                aria-label={`Jumlah ${line.name}`}
+                                className="h-[30px] w-14 rounded-lg border border-pale-pink bg-blush-canvas/80 px-1.5 text-center text-xs font-bold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleBumpLineQty(line.inventoryItemId, 1)
+                                }
+                                aria-label={`Tambah jumlah ${line.name}`}
+                                className="flex h-[30px] w-[30px] items-center justify-center rounded-lg border border-pale-pink bg-blush-canvas text-burgundy-dark"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                              <span className="text-[10px] font-medium text-muted-plum">
+                                {unitShort}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   );
                 })}
