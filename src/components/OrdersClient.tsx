@@ -5,14 +5,20 @@ import {
   AlertTriangle,
   BookOpen,
   Calculator,
+  Calendar,
   Check,
   ChevronDown,
   ClipboardList,
+  Copy,
   Loader2,
+  MessageSquareQuote,
   PackageCheck,
+  Pencil,
   Plus,
+  Receipt,
   RotateCcw,
   Sparkles,
+  Tag,
   Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -30,7 +36,16 @@ import {
   roundQty,
   type InventoryUnit,
 } from "@/lib/inventory";
+import {
+  classifyPickupBucket,
+  formatPickupLabel,
+  getRemainingBalance,
+  resolvePaymentStatus,
+  type OrderPaymentStatus,
+  type PickupBucket,
+} from "@/lib/po-utils";
 import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
+import { BillingSheet } from "./BillingSheet";
 import { BotanicalHeroWatermark } from "./BotanicalMarks";
 import { CenterModal } from "./CenterModal";
 import { PricingCalculatorSheet } from "./PricingCalculatorSheet";
@@ -54,6 +69,7 @@ export type OrderDTO = {
   id: number;
   orderDate: string;
   customerName: string;
+  customerPhone: string | null;
   bouquetName: string;
   sellingPrice: number;
   estimatedCogs: number;
@@ -61,6 +77,12 @@ export type OrderDTO = {
   miscCost: number;
   miscCostItems: MiscCostItem[];
   status: OrderStatus;
+  pickupDate: string | null;
+  pickupTime: string | null;
+  cardMessage: string | null;
+  dpAmount: number;
+  paymentStatus: OrderPaymentStatus | null;
+  eventTag: string | null;
   notes: string | null;
   usages: OrderUsageDTO[];
 };
@@ -85,7 +107,30 @@ type OrdersClientProps = {
   todayWib: string;
 };
 
-type FilterStatus = "all" | OrderStatus;
+type FilterStatus = "all" | "schedule" | "unpaid" | OrderStatus;
+
+const EVENT_TAG_CHIPS = ["Wisuda", "Ultah", "Anniv", "Valentine"] as const;
+
+const PICKUP_BUCKET_PILL: Record<PickupBucket, string> = {
+  overdue: "bg-danger-bg text-danger-text border border-danger-text/20",
+  today: "bg-amber-100 text-amber-800 border border-amber-300/60",
+  tomorrow: "bg-pale-pink/70 text-burgundy border border-rose-gold/35",
+  upcoming_7d: "bg-pale-pink/55 text-burgundy border border-pale-pink",
+  later: "bg-blush-canvas text-muted-plum border border-pale-pink",
+  unscheduled: "bg-blush-canvas text-muted-plum border border-pale-pink",
+};
+
+function addDaysIso(baseIso: string, days: number): string {
+  const parts = baseIso.split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+    return baseIso;
+  }
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 type SelectedMaterialLine = {
   inventoryItemId: number;
@@ -172,12 +217,21 @@ export function OrdersClient({
   todayWib,
 }: OrdersClientProps) {
   const router = useRouter();
+  const [orderList, setOrderList] = useState<OrderDTO[]>(orders);
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [copiedCardOrderId, setCopiedCardOrderId] = useState<number | null>(
+    null,
+  );
   const [pricingOpen, setPricingOpen] = useState(false);
   const [pricingRecipeId, setPricingRecipeId] = useState<number | null>(null);
   const [studioLaborRate, setStudioLaborRate] = useState(
     defaultLaborRatePerHour,
   );
   const [studioOverhead, setStudioOverhead] = useState(defaultOverheadPercent);
+
+  useEffect(() => {
+    setOrderList(orders);
+  }, [orders]);
 
   useEffect(() => {
     setStudioLaborRate(defaultLaborRatePerHour);
@@ -238,8 +292,35 @@ export function OrdersClient({
   const [saveAsRecipeTouched, setSaveAsRecipeTouched] = useState(false);
   const [status, setStatus] = useState<"pending" | "done">("pending");
   const [notes, setNotes] = useState("");
+  // Create modal: optional PO & payment details
+  const [poSectionOpen, setPoSectionOpen] = useState(true);
+  const [pickupDate, setPickupDate] = useState("");
+  const [pickupTime, setPickupTime] = useState("");
+  const [dpAmountStr, setDpAmountStr] = useState("");
+  const [paymentStatusChoice, setPaymentStatusChoice] =
+    useState<OrderPaymentStatus>("unpaid");
+  const [cardMessage, setCardMessage] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [eventTag, setEventTag] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Edit PO & payment details modal state (existing order)
+  const [editingPoOrder, setEditingPoOrder] = useState<OrderDTO | null>(null);
+  const [epPickupDate, setEpPickupDate] = useState("");
+  const [epPickupTime, setEpPickupTime] = useState("");
+  const [epDpStr, setEpDpStr] = useState("");
+  const [epPaymentStatus, setEpPaymentStatus] =
+    useState<OrderPaymentStatus>("unpaid");
+  const [epCardMessage, setEpCardMessage] = useState("");
+  const [epCustomerPhone, setEpCustomerPhone] = useState("");
+  const [epEventTag, setEpEventTag] = useState("");
+  const [epNotes, setEpNotes] = useState("");
+  const [epSaving, setEpSaving] = useState(false);
+  const [epError, setEpError] = useState<string | null>(null);
+
+  const tomorrowWib = useMemo(() => addDaysIso(todayWib, 1), [todayWib]);
+  const lusaWib = useMemo(() => addDaysIso(todayWib, 2), [todayWib]);
 
   const inventoryById = useMemo(
     () => new Map(inventoryOptions.map((item) => [item.id, item])),
@@ -264,8 +345,35 @@ export function OrdersClient({
     setSaveAsRecipeTouched(false);
     setStatus("pending");
     setNotes("");
+    setPoSectionOpen(true);
+    setPickupDate("");
+    setPickupTime("");
+    setDpAmountStr("");
+    setPaymentStatusChoice("unpaid");
+    setCardMessage("");
+    setCustomerPhone("");
+    setEventTag("");
     setFormError(null);
   }, [sortedInventoryOptions, todayWib]);
+
+  const openEditPoModal = (order: OrderDTO) => {
+    const resolvedPay = resolvePaymentStatus({
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      dpAmount: order.dpAmount,
+      totalAmount: order.sellingPrice,
+    });
+    setEditingPoOrder(order);
+    setEpPickupDate(order.pickupDate ?? "");
+    setEpPickupTime(order.pickupTime ?? "");
+    setEpDpStr(order.dpAmount > 0 ? String(order.dpAmount) : "");
+    setEpPaymentStatus(resolvedPay);
+    setEpCardMessage(order.cardMessage ?? "");
+    setEpCustomerPhone(order.customerPhone ?? "");
+    setEpEventTag(order.eventTag ?? "");
+    setEpNotes(order.notes ?? "");
+    setEpError(null);
+  };
 
   const applyRecipeToForm = useCallback(
     (recipe: RecipeWithLiveCogsDTO) => {
@@ -320,10 +428,25 @@ export function OrdersClient({
     window.addEventListener("noura:open-order", handleOpenEvent);
 
     const params = new URLSearchParams(window.location.search);
+    let urlDirty = false;
     if (params.get("new") === "1") {
       resetCreateForm();
       setCreateOpen(true);
       params.delete("new");
+      urlDirty = true;
+    }
+    if (params.get("view") === "billing") {
+      setBillingOpen(true);
+      params.delete("view");
+      urlDirty = true;
+    }
+    const filterParam = params.get("filter");
+    if (filterParam === "unpaid" || filterParam === "schedule") {
+      setFilter(filterParam);
+      params.delete("filter");
+      urlDirty = true;
+    }
+    if (urlDirty) {
       const nextSearch = params.toString();
       const cleanUrl = nextSearch
         ? `${window.location.pathname}?${nextSearch}`
@@ -342,8 +465,9 @@ export function OrdersClient({
     let doneCount = 0;
     let pendingCount = 0;
     let cancelledCount = 0;
+    let unpaidCount = 0;
 
-    for (const order of orders) {
+    for (const order of orderList) {
       if (order.status === "done") {
         doneRevenue += order.sellingPrice;
         doneCogs += order.estimatedCogs;
@@ -352,6 +476,18 @@ export function OrdersClient({
         pendingCount += 1;
       } else {
         cancelledCount += 1;
+      }
+
+      if (
+        order.status !== "cancelled" &&
+        getRemainingBalance({
+          status: order.status,
+          paymentStatus: order.paymentStatus,
+          dpAmount: order.dpAmount,
+          totalAmount: order.sellingPrice,
+        }) > 0
+      ) {
+        unpaidCount += 1;
       }
     }
 
@@ -362,13 +498,46 @@ export function OrdersClient({
       doneCount,
       pendingCount,
       cancelledCount,
+      unpaidCount,
     };
-  }, [orders]);
+  }, [orderList]);
 
   const filteredOrders = useMemo(() => {
-    if (filter === "all") return orders;
-    return orders.filter((o) => o.status === filter);
-  }, [orders, filter]);
+    if (filter === "all") return orderList;
+    if (filter === "schedule") {
+      return orderList
+        .filter((o) => o.status === "pending")
+        .sort((a, b) => {
+          const dateA = a.pickupDate ?? "9999-99-99";
+          const dateB = b.pickupDate ?? "9999-99-99";
+          if (dateA !== dateB) return dateA.localeCompare(dateB);
+          const timeA = a.pickupTime ?? "99:99";
+          const timeB = b.pickupTime ?? "99:99";
+          if (timeA !== timeB) return timeA.localeCompare(timeB);
+          return a.orderDate.localeCompare(b.orderDate);
+        });
+    }
+    if (filter === "unpaid") {
+      return orderList
+        .filter(
+          (o) =>
+            o.status !== "cancelled" &&
+            getRemainingBalance({
+              status: o.status,
+              paymentStatus: o.paymentStatus,
+              dpAmount: o.dpAmount,
+              totalAmount: o.sellingPrice,
+            }) > 0,
+        )
+        .sort((a, b) => {
+          const dateA = a.pickupDate ?? "9999-99-99";
+          const dateB = b.pickupDate ?? "9999-99-99";
+          if (dateA !== dateB) return dateA.localeCompare(dateB);
+          return b.id - a.id;
+        });
+    }
+    return orderList.filter((o) => o.status === filter);
+  }, [orderList, filter]);
 
   const materialFifoSims = useMemo(() => {
     const map = new Map<number, ReturnType<typeof simulateFifoCost>>();
@@ -581,6 +750,12 @@ export function OrdersClient({
       0,
     );
 
+    const dpNum = parseIntInput(dpAmountStr);
+    if (dpNum > sellingNum) {
+      setFormError("Nominal DP tidak boleh melebihi harga jual.");
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await fetch("/api/orders", {
@@ -589,6 +764,7 @@ export function OrdersClient({
         body: JSON.stringify({
           orderDate,
           customerName: trimmedCustomer,
+          customerPhone: customerPhone.trim() || null,
           bouquetName: trimmedBouquet,
           sellingPrice: sellingNum,
           estimatedCogs: effectiveCogs,
@@ -598,6 +774,15 @@ export function OrdersClient({
           saveAsRecipe: saveAsRecipe && preparedMaterials.length > 0,
           materials: preparedMaterials,
           status,
+          pickupDate: pickupDate || null,
+          pickupTime: pickupTime || null,
+          cardMessage: cardMessage.trim() || null,
+          dpAmount: dpNum,
+          paymentStatus:
+            status === "done" && paymentStatusChoice === "unpaid" && dpNum === 0
+              ? "paid"
+              : paymentStatusChoice,
+          eventTag: eventTag.trim() || null,
           notes: notes.trim() || null,
         }),
       });
@@ -621,14 +806,21 @@ export function OrdersClient({
     }
   };
 
-  const handleStatusChange = async (orderId: number, nextStatus: OrderStatus) => {
+  const handleStatusChange = async (
+    orderId: number,
+    nextStatus: OrderStatus,
+    options?: { markPaid?: boolean },
+  ) => {
     setBusyOrderId(orderId);
     setActionError(null);
     try {
       const res = await fetch(`/api/orders/${orderId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          ...(options?.markPaid ? { markPaid: true } : {}),
+        }),
       });
 
       if (!res.ok) {
@@ -639,11 +831,130 @@ export function OrdersClient({
         return;
       }
 
+      setOrderList((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                status: nextStatus,
+                ...(options?.markPaid
+                  ? { paymentStatus: "paid" as OrderPaymentStatus }
+                  : {}),
+              }
+            : o,
+        ),
+      );
       router.refresh();
     } catch {
       setActionError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
       setBusyOrderId(null);
+    }
+  };
+
+  const handleMarkOrderPaid = async (orderId: number) => {
+    setBusyOrderId(orderId);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markPaid: true }),
+      });
+
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        const msg = data?.error ?? "Gagal menandai order lunas.";
+        setActionError(msg);
+        throw new Error(msg);
+      }
+
+      setOrderList((prev) =>
+        prev.map((o) =>
+          o.id === orderId ? { ...o, paymentStatus: "paid" } : o,
+        ),
+      );
+      router.refresh();
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleSaveEditPo = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingPoOrder || epSaving) return;
+    setEpError(null);
+
+    const dpNum = parseIntInput(epDpStr);
+    if (dpNum > editingPoOrder.sellingPrice) {
+      setEpError("Nominal DP tidak boleh melebihi harga jual.");
+      return;
+    }
+
+    setEpSaving(true);
+    try {
+      const res = await fetch(`/api/orders/${editingPoOrder.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          pickupDate: epPickupDate || null,
+          pickupTime: epPickupTime || null,
+          dpAmount: dpNum,
+          paymentStatus: epPaymentStatus,
+          cardMessage: epCardMessage.trim() || null,
+          customerPhone: epCustomerPhone.trim() || null,
+          eventTag: epEventTag.trim() || null,
+          notes: epNotes.trim() || null,
+        }),
+      });
+
+      const data = (await res.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        setEpError(data?.error ?? "Gagal menyimpan detail PO.");
+        return;
+      }
+
+      setOrderList((prev) =>
+        prev.map((o) =>
+          o.id === editingPoOrder.id
+            ? {
+                ...o,
+                pickupDate: epPickupDate || null,
+                pickupTime: epPickupTime || null,
+                dpAmount: dpNum,
+                paymentStatus: epPaymentStatus,
+                cardMessage: epCardMessage.trim() || null,
+                customerPhone: epCustomerPhone.trim() || null,
+                eventTag: epEventTag.trim() || null,
+                notes: epNotes.trim() || null,
+              }
+            : o,
+        ),
+      );
+      setEditingPoOrder(null);
+      router.refresh();
+    } catch {
+      setEpError("Koneksi terganggu. Silakan coba lagi.");
+    } finally {
+      setEpSaving(false);
+    }
+  };
+
+  const handleCopyCardMessage = async (orderId: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCardOrderId(orderId);
+      window.setTimeout(() => {
+        setCopiedCardOrderId((prev) => (prev === orderId ? null : prev));
+      }, 2000);
+    } catch {
+      setActionError("Tidak dapat menyalin teks ucapan.");
     }
   };
 
@@ -695,7 +1006,9 @@ export function OrdersClient({
   };
 
   const filterTabs: { id: FilterStatus; label: string; count: number }[] = [
-    { id: "all", label: "Semua", count: orders.length },
+    { id: "all", label: "Semua", count: orderList.length },
+    { id: "schedule", label: "Jadwal Terdekat", count: summary.pendingCount },
+    { id: "unpaid", label: "Belum Lunas", count: summary.unpaidCount },
     { id: "pending", label: "Pending", count: summary.pendingCount },
     { id: "done", label: "Selesai", count: summary.doneCount },
     { id: "cancelled", label: "Batal", count: summary.cancelledCount },
@@ -721,19 +1034,38 @@ export function OrdersClient({
             </p>
           </div>
 
-          <m.button
-            type="button"
-            whileTap={{ scale: 0.95 }}
-            transition={SPRING_TAP}
-            onClick={() => {
-              resetCreateForm();
-              setCreateOpen(true);
-            }}
-            className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-burgundy-dark"
-          >
-            <Plus className="h-4 w-4" strokeWidth={2.3} />
-            Catat Order
-          </m.button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={SPRING_TAP}
+              onClick={() => setBillingOpen(true)}
+              aria-label="Buka tagihan PO dan WhatsApp"
+              className="relative inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/28 bg-white/14 px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+            >
+              <Receipt className="h-3.5 w-3.5" strokeWidth={2.2} />
+              Tagihan
+              {summary.unpaidCount > 0 && (
+                <span className="inline-flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-amber-300 px-1 text-[10px] font-bold text-burgundy-dark tabular-nums">
+                  {summary.unpaidCount}
+                </span>
+              )}
+            </m.button>
+
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={SPRING_TAP}
+              onClick={() => {
+                resetCreateForm();
+                setCreateOpen(true);
+              }}
+              className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.3} />
+              Order
+            </m.button>
+          </div>
         </div>
 
         <div className="relative z-10 mt-3.5 grid grid-cols-2 gap-2.5 rounded-2xl border border-pale-pink/15 bg-blush-canvas/[0.07] px-3.5 py-2.5 backdrop-blur-sm">
@@ -852,6 +1184,27 @@ export function OrdersClient({
             const anyDeducted = order.usages.some((u) => u.stockDeducted);
             const isExpanded = expandedUsageOrderId === order.id;
 
+            const paymentStatus = resolvePaymentStatus({
+              status: order.status,
+              paymentStatus: order.paymentStatus,
+              dpAmount: order.dpAmount,
+              totalAmount: order.sellingPrice,
+            });
+            const remainingBalance = getRemainingBalance({
+              status: order.status,
+              paymentStatus,
+              dpAmount: order.dpAmount,
+              totalAmount: order.sellingPrice,
+            });
+            const pickupBucket = classifyPickupBucket(
+              order.pickupDate,
+              todayWib,
+            );
+            const showPoPills =
+              Boolean(order.pickupDate) ||
+              order.status !== "cancelled" ||
+              Boolean(order.eventTag);
+
             return (
               <article
                 key={order.id}
@@ -890,6 +1243,52 @@ export function OrdersClient({
                     </p>
                   </div>
                 </div>
+
+                {/* Scannable PO Schedule, Payment & Event Pills */}
+                {showPoPills && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {order.pickupDate && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold tabular-nums ${
+                          order.status === "pending"
+                            ? PICKUP_BUCKET_PILL[pickupBucket]
+                            : "border border-pale-pink bg-blush-canvas text-muted-plum"
+                        }`}
+                      >
+                        <Calendar className="h-3 w-3" strokeWidth={2} />
+                        {formatPickupLabel(
+                          order.pickupDate,
+                          order.pickupTime,
+                          todayWib,
+                        )}
+                      </span>
+                    )}
+
+                    {order.status !== "cancelled" &&
+                      (paymentStatus === "paid" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-profit-bg px-2.5 py-0.5 text-[10.5px] font-bold text-profit-text">
+                          <Check className="h-3 w-3" strokeWidth={2.5} />
+                          Lunas
+                        </span>
+                      ) : paymentStatus === "dp" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800 tabular-nums">
+                          DP {formatIDR(order.dpAmount)} · Sisa{" "}
+                          {formatIDR(remainingBalance)}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-danger-bg px-2.5 py-0.5 text-[10.5px] font-bold text-danger-text">
+                          Belum Bayar
+                        </span>
+                      ))}
+
+                    {order.eventTag && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-pale-pink bg-blush-canvas px-2 py-0.5 text-[10px] font-semibold text-muted-plum">
+                        <Tag className="h-2.5 w-2.5" strokeWidth={2} />
+                        {order.eventTag}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Price & HPP strip */}
                 <div className="mt-3 grid grid-cols-2 gap-2 rounded-2xl border border-pale-pink/75 bg-blush-canvas/70 px-3 py-2 text-xs">
@@ -1020,14 +1419,95 @@ export function OrdersClient({
                   </div>
                 )}
 
+                {order.cardMessage && (
+                  <div className="mt-2.5 rounded-2xl border border-pale-pink/85 bg-blush-canvas/75 px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-burgundy">
+                        <MessageSquareQuote
+                          className="h-3 w-3"
+                          strokeWidth={2}
+                        />
+                        Ucapan Kartu
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyCardMessage(
+                            order.id,
+                            order.cardMessage ?? "",
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-pale-pink bg-card-white px-2 py-0.5 text-[10px] font-semibold text-burgundy-dark"
+                      >
+                        {copiedCardOrderId === order.id ? (
+                          <Check
+                            className="h-2.5 w-2.5 text-profit-text"
+                            strokeWidth={2.5}
+                          />
+                        ) : (
+                          <Copy className="h-2.5 w-2.5" strokeWidth={2} />
+                        )}
+                        {copiedCardOrderId === order.id
+                          ? "Tersalin!"
+                          : "Salin Ucapan"}
+                      </button>
+                    </div>
+                    <p className="mt-1 whitespace-pre-line text-xs italic leading-relaxed text-burgundy-dark">
+                      &ldquo;{order.cardMessage}&rdquo;
+                    </p>
+                  </div>
+                )}
+
                 {order.notes && (
                   <p className="mt-2 text-xs text-muted-plum">
                     Catatan: {order.notes}
                   </p>
                 )}
 
-                {/* 1-Tap Status Switcher & Delete Confirmation */}
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-burgundy/[0.07] pt-3">
+                {/* Smart Payment + Completion Actions for Pending Unpaid/DP Orders */}
+                {order.status === "pending" &&
+                  remainingBalance > 0 &&
+                  confirmDeleteId !== order.id && (
+                    <div className="mt-3 flex items-center gap-2 border-t border-burgundy/[0.07] pt-3">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void handleStatusChange(order.id, "done", {
+                            markPaid: true,
+                          })
+                        }
+                        className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-profit-text px-3 text-xs font-semibold text-card-white shadow-xs disabled:opacity-60"
+                      >
+                        {isBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
+                        )}
+                        Selesai &amp; Lunas
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => void handleMarkOrderPaid(order.id)}
+                        className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-xl border border-profit-text/25 bg-profit-bg px-3 text-xs font-bold text-profit-text disabled:opacity-60"
+                      >
+                        Tandai Lunas
+                      </button>
+                    </div>
+                  )}
+
+                {/* 1-Tap Status Switcher, Edit PO & Delete Confirmation */}
+                <div
+                  className={`${
+                    order.status === "pending" &&
+                    remainingBalance > 0 &&
+                    confirmDeleteId !== order.id
+                      ? "mt-2"
+                      : "mt-3 border-t border-burgundy/[0.07] pt-3"
+                  } flex items-center justify-between gap-2`}
+                >
                   {confirmDeleteId === order.id ? (
                     <div className="flex w-full items-center gap-2">
                       <button
@@ -1078,6 +1558,19 @@ export function OrdersClient({
                           },
                         )}
                       </div>
+
+                      {order.status !== "cancelled" && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => openEditPoModal(order)}
+                          aria-label={`Edit detail PO ${order.customerName}`}
+                          title="Edit Detail PO & Pembayaran"
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-pale-pink bg-card-white text-burgundy active:bg-pale-pink/40 disabled:opacity-50"
+                        >
+                          <Pencil className="h-4 w-4" strokeWidth={1.9} />
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -1288,7 +1781,14 @@ export function OrdersClient({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setStatus(item.id)}
+                    onClick={() => {
+                      setStatus(item.id);
+                      if (item.id === "pending") {
+                        setPoSectionOpen(true);
+                      } else {
+                        setPaymentStatusChoice("paid");
+                      }
+                    }}
                     className={`rounded-xl text-xs font-semibold transition-colors ${
                       status === item.id
                         ? item.id === "done"
@@ -1727,10 +2227,253 @@ export function OrdersClient({
                 maxLength={200}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Kartu ucapan, warna pita"
+                placeholder="Warna pita, request khusus"
                 className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 text-sm text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold focus:bg-card-white"
               />
             </div>
+          </div>
+
+          {/* Optional Collapsible Detail PO & Pembayaran Section */}
+          <div className="overflow-hidden rounded-2xl border border-pale-pink/90 bg-blush-canvas/65">
+            <button
+              type="button"
+              onClick={() => setPoSectionOpen((prev) => !prev)}
+              aria-expanded={poSectionOpen}
+              className="flex min-h-[42px] w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs font-bold text-burgundy-dark"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-burgundy" />
+                Detail PO &amp; Pembayaran (Opsional)
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 text-muted-plum transition-transform duration-200 ${
+                  poSectionOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {poSectionOpen && (
+              <div className="space-y-3 border-t border-pale-pink/75 px-3.5 py-3">
+                {/* Tanggal & Jam Ambil + Quick WIB Chips */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-burgundy-dark">
+                      Jadwal Ambil
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          { label: "Hari ini", iso: todayWib },
+                          { label: "Besok", iso: tomorrowWib },
+                          { label: "Lusa", iso: lusaWib },
+                        ] as const
+                      ).map((chip) => (
+                        <button
+                          key={chip.label}
+                          type="button"
+                          onClick={() => setPickupDate(chip.iso)}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                            pickupDate === chip.iso
+                              ? "border-burgundy bg-pale-pink/65 text-burgundy"
+                              : "border-pale-pink bg-card-white text-muted-plum"
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-[1.35fr_1fr] gap-2">
+                    <input
+                      type="date"
+                      aria-label="Tanggal ambil"
+                      value={pickupDate}
+                      onChange={(e) => setPickupDate(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-pale-pink bg-card-white px-3 text-xs font-medium text-burgundy-dark outline-none focus:border-rose-gold"
+                    />
+                    <input
+                      type="time"
+                      aria-label="Jam ambil"
+                      value={pickupTime}
+                      onChange={(e) => setPickupTime(e.target.value)}
+                      className="h-10 w-full rounded-xl border border-pale-pink bg-card-white px-3 text-xs font-medium text-burgundy-dark outline-none focus:border-rose-gold"
+                    />
+                  </div>
+                </div>
+
+                {/* Pembayaran & DP + Quick Chips */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-burgundy-dark">
+                      Pembayaran &amp; DP
+                    </span>
+                    <span className="text-[11px] font-bold text-burgundy tabular-nums">
+                      Sisa:{" "}
+                      {formatIDR(
+                        paymentStatusChoice === "paid"
+                          ? 0
+                          : Math.max(0, sellingNum - parseIntInput(dpAmountStr)),
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: "unpaid", label: "Belum Bayar" },
+                        { id: "dp", label: "DP 50%" },
+                        { id: "paid", label: "Lunas" },
+                      ] as const
+                    ).map((chip) => {
+                      const active = paymentStatusChoice === chip.id;
+                      return (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => {
+                            setPaymentStatusChoice(chip.id);
+                            if (chip.id === "unpaid") {
+                              setDpAmountStr("");
+                            } else if (chip.id === "dp") {
+                              const half =
+                                sellingNum > 0
+                                  ? Math.round(sellingNum / 2)
+                                  : 0;
+                              setDpAmountStr(half > 0 ? String(half) : "");
+                            } else {
+                              setDpAmountStr(
+                                sellingNum > 0 ? String(sellingNum) : "",
+                              );
+                            }
+                          }}
+                          className={`min-h-[34px] rounded-xl border text-[11px] font-semibold transition-colors ${
+                            active
+                              ? chip.id === "paid"
+                                ? "border-profit-text/30 bg-profit-bg text-profit-text"
+                                : chip.id === "dp"
+                                  ? "border-amber-300 bg-amber-100 text-amber-800"
+                                  : "border-danger-text/30 bg-danger-bg text-danger-text"
+                              : "border-pale-pink bg-card-white text-muted-plum"
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="ord-dp"
+                      className="mb-1 block text-[10.5px] font-medium text-muted-plum"
+                    >
+                      Nominal DP Masuk (Rp)
+                    </label>
+                    <input
+                      id="ord-dp"
+                      type="text"
+                      inputMode="numeric"
+                      value={dpAmountStr}
+                      onChange={(e) => {
+                        const clean = e.target.value.replace(/[^\d]/g, "");
+                        setDpAmountStr(clean);
+                        const num = parseIntInput(clean);
+                        if (num <= 0) {
+                          setPaymentStatusChoice("unpaid");
+                        } else if (sellingNum > 0 && num >= sellingNum) {
+                          setPaymentStatusChoice("paid");
+                        } else {
+                          setPaymentStatusChoice("dp");
+                        }
+                      }}
+                      placeholder="0"
+                      className="h-10 w-full rounded-xl border border-pale-pink bg-card-white px-3 text-xs font-semibold text-burgundy-dark tabular-nums outline-none placeholder:font-normal placeholder:text-muted-plum/60 focus:border-rose-gold"
+                    />
+                  </div>
+                </div>
+
+                {/* No. WA Pelanggan & Tag Event */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label
+                      htmlFor="ord-phone"
+                      className="mb-1 block text-[11px] font-semibold text-burgundy-dark"
+                    >
+                      No. WA Pelanggan
+                    </label>
+                    <input
+                      id="ord-phone"
+                      type="tel"
+                      maxLength={24}
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="0812..."
+                      className="h-10 w-full rounded-xl border border-pale-pink bg-card-white px-3 text-xs text-burgundy-dark tabular-nums outline-none placeholder:text-muted-plum/60 focus:border-rose-gold"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="ord-event"
+                      className="mb-1 block text-[11px] font-semibold text-burgundy-dark"
+                    >
+                      Tag Event
+                    </label>
+                    <input
+                      id="ord-event"
+                      type="text"
+                      maxLength={40}
+                      value={eventTag}
+                      onChange={(e) => setEventTag(e.target.value)}
+                      placeholder="Wisuda / Ultah"
+                      className="h-10 w-full rounded-xl border border-pale-pink bg-card-white px-3 text-xs text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {EVENT_TAG_CHIPS.map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setEventTag((prev) => (prev === tag ? "" : tag))
+                      }
+                      className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                        eventTag === tag
+                          ? "border-burgundy bg-pale-pink/65 text-burgundy"
+                          : "border-pale-pink bg-card-white text-muted-plum"
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Ucapan Kartu */}
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[11px]">
+                    <label
+                      htmlFor="ord-card-msg"
+                      className="font-semibold text-burgundy-dark"
+                    >
+                      Ucapan Kartu
+                    </label>
+                    <span className="text-[10px] text-muted-plum tabular-nums">
+                      {cardMessage.length}/500
+                    </span>
+                  </div>
+                  <textarea
+                    id="ord-card-msg"
+                    rows={2}
+                    maxLength={500}
+                    value={cardMessage}
+                    onChange={(e) => setCardMessage(e.target.value.slice(0, 500))}
+                    placeholder="Selamat wisuda ya! Semoga sukses selalu..."
+                    className="w-full resize-none rounded-xl border border-pale-pink bg-card-white px-3 py-2 text-xs text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Live Net Profit Preview */}
@@ -1790,6 +2533,292 @@ export function OrdersClient({
           setStudioOverhead(defaults.defaultOverheadPercent);
         }}
       />
+
+      {/* 1-Tap WhatsApp Billing Sheet */}
+      <BillingSheet
+        orders={orderList}
+        todayWib={todayWib}
+        isOpen={billingOpen}
+        onClose={() => setBillingOpen(false)}
+        onMarkOrderPaid={handleMarkOrderPaid}
+      />
+
+      {/* Edit Existing Order PO & Payment Details Modal (zero impact on FIFO stock) */}
+      <CenterModal
+        open={editingPoOrder !== null}
+        onClose={() => {
+          setEditingPoOrder(null);
+          setEpError(null);
+        }}
+        title="Edit Detail PO & Pembayaran"
+        subtitle={
+          editingPoOrder
+            ? `${editingPoOrder.customerName} · ${editingPoOrder.bouquetName}`
+            : undefined
+        }
+      >
+        {editingPoOrder && (
+          <form onSubmit={handleSaveEditPo} className="space-y-3.5">
+            <div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-burgundy-dark">
+                  Jadwal Ambil
+                </span>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { label: "Hari ini", iso: todayWib },
+                      { label: "Besok", iso: tomorrowWib },
+                      { label: "Lusa", iso: lusaWib },
+                    ] as const
+                  ).map((chip) => (
+                    <button
+                      key={chip.label}
+                      type="button"
+                      onClick={() => setEpPickupDate(chip.iso)}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                        epPickupDate === chip.iso
+                          ? "border-burgundy bg-pale-pink/65 text-burgundy"
+                          : "border-pale-pink bg-card-white text-muted-plum"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-[1.35fr_1fr] gap-2">
+                <input
+                  type="date"
+                  aria-label="Tanggal ambil"
+                  value={epPickupDate}
+                  onChange={(e) => setEpPickupDate(e.target.value)}
+                  className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-medium text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+                />
+                <input
+                  type="time"
+                  aria-label="Jam ambil"
+                  value={epPickupTime}
+                  onChange={(e) => setEpPickupTime(e.target.value)}
+                  className="h-11 w-full rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-medium text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border border-pale-pink/85 bg-blush-canvas/65 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-burgundy-dark">
+                  Pembayaran &amp; DP
+                </span>
+                <span className="text-xs font-bold text-burgundy tabular-nums">
+                  Sisa:{" "}
+                  {formatIDR(
+                    epPaymentStatus === "paid"
+                      ? 0
+                      : Math.max(
+                          0,
+                          editingPoOrder.sellingPrice - parseIntInput(epDpStr),
+                        ),
+                  )}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: "unpaid", label: "Belum Bayar" },
+                    { id: "dp", label: "DP 50%" },
+                    { id: "paid", label: "Lunas" },
+                  ] as const
+                ).map((chip) => {
+                  const active = epPaymentStatus === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => {
+                        setEpPaymentStatus(chip.id);
+                        if (chip.id === "unpaid") {
+                          setEpDpStr("");
+                        } else if (chip.id === "dp") {
+                          const half = Math.round(
+                            editingPoOrder.sellingPrice / 2,
+                          );
+                          setEpDpStr(half > 0 ? String(half) : "");
+                        } else if (!epDpStr) {
+                          setEpDpStr(String(editingPoOrder.sellingPrice));
+                        }
+                      }}
+                      className={`min-h-[36px] rounded-xl border text-[11px] font-semibold transition-colors ${
+                        active
+                          ? chip.id === "paid"
+                            ? "border-profit-text/30 bg-profit-bg text-profit-text"
+                            : chip.id === "dp"
+                              ? "border-amber-300 bg-amber-100 text-amber-800"
+                              : "border-danger-text/30 bg-danger-bg text-danger-text"
+                          : "border-pale-pink bg-card-white text-muted-plum"
+                      }`}
+                    >
+                      {chip.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-po-dp"
+                  className="mb-1 block text-[11px] font-medium text-muted-plum"
+                >
+                  Nominal DP Masuk (Rp · Harga jual{" "}
+                  {formatIDR(editingPoOrder.sellingPrice)})
+                </label>
+                <input
+                  id="edit-po-dp"
+                  type="text"
+                  inputMode="numeric"
+                  value={epDpStr}
+                  onChange={(e) => {
+                    const clean = e.target.value.replace(/[^\d]/g, "");
+                    setEpDpStr(clean);
+                    const num = parseIntInput(clean);
+                    if (num <= 0) {
+                      setEpPaymentStatus("unpaid");
+                    } else if (
+                      editingPoOrder.sellingPrice > 0 &&
+                      num >= editingPoOrder.sellingPrice
+                    ) {
+                      setEpPaymentStatus("paid");
+                    } else {
+                      setEpPaymentStatus("dp");
+                    }
+                  }}
+                  placeholder="0"
+                  className="h-10 w-full rounded-xl border border-pale-pink bg-card-white px-3 text-xs font-semibold text-burgundy-dark tabular-nums outline-none focus:border-rose-gold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label
+                  htmlFor="edit-po-phone"
+                  className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                >
+                  No. WA Pelanggan
+                </label>
+                <input
+                  id="edit-po-phone"
+                  type="tel"
+                  maxLength={24}
+                  value={epCustomerPhone}
+                  onChange={(e) => setEpCustomerPhone(e.target.value)}
+                  placeholder="0812..."
+                  className="h-10 w-full rounded-xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs text-burgundy-dark tabular-nums outline-none focus:border-rose-gold focus:bg-card-white"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="edit-po-event"
+                  className="mb-1 block text-xs font-semibold text-burgundy-dark"
+                >
+                  Tag Event
+                </label>
+                <input
+                  id="edit-po-event"
+                  type="text"
+                  maxLength={40}
+                  value={epEventTag}
+                  onChange={(e) => setEpEventTag(e.target.value)}
+                  placeholder="Wisuda / Ultah"
+                  className="h-10 w-full rounded-xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {EVENT_TAG_CHIPS.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() =>
+                    setEpEventTag((prev) => (prev === tag ? "" : tag))
+                  }
+                  className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                    epEventTag === tag
+                      ? "border-burgundy bg-pale-pink/65 text-burgundy"
+                      : "border-pale-pink bg-card-white text-muted-plum"
+                  }`}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between text-xs">
+                <label
+                  htmlFor="edit-po-card"
+                  className="font-semibold text-burgundy-dark"
+                >
+                  Ucapan Kartu
+                </label>
+                <span className="text-[10.5px] text-muted-plum tabular-nums">
+                  {epCardMessage.length}/500
+                </span>
+              </div>
+              <textarea
+                id="edit-po-card"
+                rows={2}
+                maxLength={500}
+                value={epCardMessage}
+                onChange={(e) => setEpCardMessage(e.target.value.slice(0, 500))}
+                placeholder="Pesan kartu ucapan untuk pelanggan"
+                className="w-full resize-none rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3.5 py-2.5 text-xs text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="edit-po-notes"
+                className="mb-1 block text-xs font-semibold text-burgundy-dark"
+              >
+                Catatan
+              </label>
+              <input
+                id="edit-po-notes"
+                type="text"
+                maxLength={200}
+                value={epNotes}
+                onChange={(e) => setEpNotes(e.target.value)}
+                placeholder="Catatan internal"
+                className="h-10 w-full rounded-xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs text-burgundy-dark outline-none focus:border-rose-gold focus:bg-card-white"
+              />
+            </div>
+
+            {epError && (
+              <p className="rounded-2xl bg-danger-bg px-3.5 py-2 text-xs font-medium text-danger-text">
+                {epError}
+              </p>
+            )}
+
+            <m.button
+              type="submit"
+              whileTap={{ scale: 0.97 }}
+              transition={SPRING_TAP}
+              disabled={epSaving}
+              className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold disabled:opacity-60"
+            >
+              {epSaving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Check className="h-4 w-4" strokeWidth={2.2} />
+              )}
+              Simpan Detail PO
+            </m.button>
+          </form>
+        )}
+      </CenterModal>
     </>
   );
 }
