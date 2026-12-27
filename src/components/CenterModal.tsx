@@ -68,10 +68,15 @@ export function CenterModal({
         >
           <m.div
             key="center-modal-panel"
-            initial={{ opacity: 0, scale: 0.92, y: 14 }}
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 10 }}
-            transition={{ type: "spring", stiffness: 400, damping: 30 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{
+              type: "spring",
+              stiffness: 460,
+              damping: 38,
+              mass: 0.9,
+            }}
             className="surface-modal relative max-h-[84dvh] w-full max-w-[392px] overflow-y-auto rounded-[28px] p-5 will-change-transform"
             onClick={(event) => event.stopPropagation()}
           >

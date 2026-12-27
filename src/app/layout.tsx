@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google";
 import { cookies } from "next/headers";
+import { preload } from "react-dom";
 import { BottomNav } from "@/components/BottomNav";
 import { MotionProvider } from "@/components/MotionProvider";
 import { PwaRegister } from "@/components/PwaRegister";
@@ -75,6 +76,12 @@ export default async function RootLayout({
         wallpaperMime: null,
         wallpaperUrl: null,
       };
+
+  // Auth-only SSR preload: start downloading studio wallpaper in parallel with CSS/JS
+  // ONLY for authenticated sessions (never emitted on /pin or unauthenticated requests).
+  if (isAuthenticated && clientTheme.wallpaperUrl) {
+    preload(clientTheme.wallpaperUrl, { as: "image" });
+  }
 
   const themeCssVars = buildThemeCssVars(clientTheme) as React.CSSProperties;
 

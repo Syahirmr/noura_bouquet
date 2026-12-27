@@ -39,6 +39,7 @@ import {
 } from "@/lib/pricing-utils";
 import type { RecipeWithLiveCogsDTO } from "@/lib/recipes";
 import { CenterModal } from "./CenterModal";
+import { NumberTicker } from "./NumberTicker";
 
 export const QUICK_ORDER_DRAFT_KEY = "noura_quick_order_draft";
 
@@ -770,7 +771,7 @@ export function PricingCalculatorSheet({
                   : "Cek Harga Jual Sendiri"}
               </p>
               <p className="mt-0.5 text-[26px] font-bold leading-none tracking-tight tabular-nums">
-                {formatIDR(activeSellingPrice)}
+                <NumberTicker value={activeSellingPrice} />
               </p>
             </div>
 
@@ -831,20 +832,19 @@ export function PricingCalculatorSheet({
               <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] text-[var(--theme-on-primary)]/88 tabular-nums">
                 <span className="inline-flex items-center gap-1 truncate">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/90" />
-                  Modal {formatIDR(moneySplit.materialAndExtra)}
+                  Modal <NumberTicker value={moneySplit.materialAndExtra} />
                 </span>
                 <span className="inline-flex items-center justify-end gap-1 truncate">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-300" />
-                  Overhead {formatIDR(breakdown.overheadCost)}
+                  Overhead <NumberTicker value={breakdown.overheadCost} />
                 </span>
                 <span className="inline-flex items-center gap-1 truncate">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-300" />
-                  Upah {formatIDR(breakdown.laborCost)}
+                  Upah <NumberTicker value={breakdown.laborCost} />
                 </span>
                 <span className="inline-flex items-center justify-end gap-1 truncate font-semibold">
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-300" />
-                  Laba {activeBusinessProfit >= 0 ? "+" : ""}
-                  {formatIDR(activeBusinessProfit)}
+                  Laba <NumberTicker value={activeBusinessProfit} showPlus />
                 </span>
               </div>
             </div>
@@ -859,8 +859,7 @@ export function PricingCalculatorSheet({
                   Total Masuk Kantong
                 </span>
                 <span className="text-sm font-bold tabular-nums">
-                  {activeTotalTakeHome >= 0 ? "+" : ""}
-                  {formatIDR(activeTotalTakeHome)}
+                  <NumberTicker value={activeTotalTakeHome} showPlus />
                 </span>
               </div>
               <p className="mt-0.5 text-[10px] leading-snug text-[var(--theme-on-primary)]/80 tabular-nums">
@@ -912,8 +911,14 @@ export function PricingCalculatorSheet({
       </div>
 
       <div className="space-y-4">
-        {/* Calculation Direction Mode Toggle: Cari Harga Saran vs Cek Harga Sendiri */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
+        {/* Calculation Direction Mode Toggle: Smooth CSS Sliding Pill */}
+        <div className="relative grid grid-cols-2 rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
+          <span
+            aria-hidden="true"
+            className={`btn-burgundy pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-xl shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              calcMode === "reverse" ? "translate-x-full" : "translate-x-0"
+            }`}
+          />
           {(
             [
               { id: "forward", label: "Cari Harga Saran" },
@@ -937,9 +942,9 @@ export function PricingCalculatorSheet({
                     setCustomSellingPriceStr(String(breakdown.suggestedPrice));
                   }
                 }}
-                className={`min-h-[38px] rounded-xl px-2 text-xs font-bold transition-all ${
+                className={`relative z-10 min-h-[38px] rounded-xl px-2 text-xs font-bold transition-colors duration-150 ${
                   active
-                    ? "btn-burgundy shadow-xs"
+                    ? "text-[var(--theme-on-primary)]"
                     : "text-muted-plum hover:text-burgundy-dark"
                 }`}
               >
@@ -1075,9 +1080,15 @@ export function PricingCalculatorSheet({
           </section>
         )}
 
-        {/* Source Mode Selector: Hitung Resep vs Simulasi Cepat */}
+        {/* Source Mode Selector: Smooth CSS Sliding Pill */}
         <div className="border-t border-pale-pink/80 pt-3.5">
-          <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
+          <div className="relative mb-3 grid grid-cols-2 rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-xl bg-card-white shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+                sourceMode === "quick" ? "translate-x-full" : "translate-x-0"
+              }`}
+            />
             {(
               [
                 { id: "recipe", label: "Hitung Resep", icon: BookOpen },
@@ -1091,10 +1102,8 @@ export function PricingCalculatorSheet({
                   key={tab.id}
                   type="button"
                   onClick={() => handleSwitchSourceMode(tab.id)}
-                  className={`relative flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-all ${
-                    active
-                      ? "bg-card-white text-burgundy-dark shadow-xs"
-                      : "text-muted-plum"
+                  className={`relative z-10 flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-colors duration-150 ${
+                    active ? "text-burgundy-dark" : "text-muted-plum"
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" strokeWidth={2} />
@@ -1692,7 +1701,7 @@ export function PricingCalculatorSheet({
               Cara Hitungnya (Rincian HPP)
             </span>
             <span className="inline-flex items-center gap-1.5 text-burgundy tabular-nums">
-              {formatIDR(breakdown.totalHpp)}
+              <NumberTicker value={breakdown.totalHpp} />
               <ChevronDown
                 className={`h-4 w-4 transition-transform duration-200 ${
                   formulaOpen ? "rotate-180" : ""
@@ -1787,7 +1796,7 @@ export function PricingCalculatorSheet({
                 !selectedRecipe || applyingRecipe || activeSellingPrice <= 0
               }
               onClick={() => void handleApplyToRecipe()}
-              className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold tabular-nums disabled:opacity-55"
+              className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold tabular-nums transition-transform duration-150 active:scale-[0.97] disabled:opacity-55"
             >
               {applyingRecipe ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -1806,7 +1815,7 @@ export function PricingCalculatorSheet({
                 transition={SPRING_TAP}
                 disabled={activeSellingPrice <= 0 && quickLines.length === 0}
                 onClick={handleStartCustomOrder}
-                className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold disabled:opacity-55"
+                className="btn-burgundy flex h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 text-sm font-semibold transition-transform duration-150 active:scale-[0.97] disabled:opacity-55"
               >
                 Lanjut Catat Order
                 <ArrowRight className="h-4 w-4" strokeWidth={2.3} />

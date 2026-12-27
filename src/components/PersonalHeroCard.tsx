@@ -7,13 +7,14 @@ import { useEffect, useState } from "react";
 import { formatIDR } from "@/lib/format";
 import { getContrastTextColor, mixHexColors } from "@/lib/theme-utils";
 import { BotanicalDivider, BotanicalHeroWatermark } from "./BotanicalMarks";
+import { FadeImage } from "./FadeImage";
 import {
   BudgetManagerSheet,
   EditNoteSheet,
   EditProfileSheet,
   type HeroProfile,
 } from "./HeroSheets";
-import { SpringNumber } from "./SpringNumber";
+import { NumberTicker } from "./NumberTicker";
 import { useTheme } from "./ThemeProvider";
 import { TiltCard } from "./TiltCard";
 
@@ -126,21 +127,17 @@ export function PersonalHeroCard({
         className="mb-3.5"
       >
         <TiltCard className="surface-velvet overflow-hidden rounded-[28px] p-4 text-[var(--theme-on-primary)]">
-          {/* Hybrid Opsi C Focal Point: Sharp hero photo under adjustable theme scrim */}
+          {/* Hybrid Opsi C Focal Point: Smooth crossfade hero photo under adjustable theme scrim */}
           {hasActiveWallpaper && activeTheme.wallpaperUrl && (
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[28px]"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <FadeImage
                 src={activeTheme.wallpaperUrl}
-                alt=""
-                aria-hidden="true"
-                decoding="async"
                 onError={() => setWallpaperFailed(true)}
-                className="h-full w-full scale-105 object-cover"
-                style={{
+                imgClassName="h-full w-full scale-105 object-cover"
+                imgStyle={{
                   objectPosition: "var(--theme-bg-pos-x) var(--theme-bg-pos-y)",
                   filter: "blur(var(--theme-hero-blur))",
                 }}
@@ -313,7 +310,7 @@ export function PersonalHeroCard({
                 Total Omzet
               </p>
               <p className="mt-1 text-[31px] font-bold leading-none tracking-tight text-[var(--theme-on-primary)] tabular-nums">
-                <SpringNumber value={totalOmzet} />
+                <NumberTicker value={totalOmzet} />
               </p>
             </div>
 

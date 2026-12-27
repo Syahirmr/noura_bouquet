@@ -19,6 +19,7 @@ import {
   type ThemeConfig,
   type ThemeMetadata,
 } from "@/lib/theme-utils";
+import { FadeImage } from "./FadeImage";
 
 const ThemeStudioSheet = dynamic(
   () => import("./ThemeStudioSheet").then((mod) => mod.ThemeStudioSheet),
@@ -286,19 +287,18 @@ function GlobalBackdrop({ bodyAmbiance, wallpaperUrl }: GlobalBackdropProps) {
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-blush-canvas"
+        style={{
+          backgroundImage:
+            "radial-gradient(circle at 90% 4%, rgba(var(--theme-secondary-rgb), 0.16) 0%, transparent 46%), radial-gradient(circle at 8% 42%, rgba(var(--theme-secondary-rgb), 0.10) 0%, transparent 48%)",
+        }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <FadeImage
           src={wallpaperUrl}
-          alt=""
-          aria-hidden="true"
-          decoding="async"
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover will-change-transform"
-          style={{
+          imgClassName="h-full w-full scale-[1.04] object-cover will-change-transform"
+          imgStyle={{
             objectPosition: "var(--theme-bg-pos-x) var(--theme-bg-pos-y)",
             filter: "blur(8px)",
-            transform: "scale(1.04)",
           }}
         />
         {/* Adjustable light theme-tinted veil so the photo stays recognizable yet calm */}

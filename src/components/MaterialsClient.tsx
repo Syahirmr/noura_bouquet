@@ -959,8 +959,14 @@ export function MaterialsClient({
         </div>
       </section>
 
-      {/* Clean Top View Tabs: Stok Bahan | Resep Buket */}
-      <div className="surface-ceramic mb-3 grid grid-cols-2 gap-1.5 rounded-2xl p-1">
+      {/* Clean Top View Tabs with Smooth CSS Sliding Pill: Stok Bahan | Resep Buket */}
+      <div className="surface-ceramic relative mb-3 grid grid-cols-2 rounded-2xl p-1">
+        <span
+          aria-hidden="true"
+          className={`btn-burgundy pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-xl shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            activeTab === "recipes" ? "translate-x-full" : "translate-x-0"
+          }`}
+        />
         {(
           [
             {
@@ -982,9 +988,9 @@ export function MaterialsClient({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold tabular-nums transition-all ${
+              className={`relative z-10 flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold tabular-nums transition-colors duration-150 ${
                 active
-                  ? "btn-burgundy shadow-xs"
+                  ? "text-[var(--theme-on-primary)]"
                   : "text-muted-plum hover:text-burgundy-dark"
               }`}
             >

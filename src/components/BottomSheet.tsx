@@ -89,10 +89,15 @@ export function BottomSheet({
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0.08, bottom: 0.65 }}
             onDragEnd={handleDragEnd}
-            initial={{ y: 56, opacity: 0.65, scale: 0.98 }}
+            initial={{ y: 48, opacity: 0.7, scale: 0.985 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 72, opacity: 0, scale: 0.98 }}
-            transition={{ type: "spring", stiffness: 370, damping: 32 }}
+            exit={{ y: 64, opacity: 0, scale: 0.98 }}
+            transition={{
+              type: "spring",
+              stiffness: 430,
+              damping: 38,
+              mass: 0.9,
+            }}
             className="surface-modal max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-[30px] px-5 pb-[calc(1.4rem+env(safe-area-inset-bottom))] pt-2.5 will-change-transform"
             onClick={(event) => event.stopPropagation()}
           >
