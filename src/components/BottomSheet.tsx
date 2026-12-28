@@ -18,6 +18,7 @@ type BottomSheetProps = {
   title: string;
   subtitle?: string;
   closeOnBackdrop?: boolean;
+  swipeToDismiss?: boolean;
   children: React.ReactNode;
 };
 
@@ -27,6 +28,7 @@ export function BottomSheet({
   title,
   subtitle,
   closeOnBackdrop = false,
+  swipeToDismiss = false,
   children,
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(false);
@@ -34,7 +36,7 @@ export function BottomSheet({
   const nudgeTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
   const dragControls = useDragControls();
-  const { registerSheetOpen } = useDockVisibility();
+  const { registerModal, isTopModal } = useDockVisibility();
 
   useEffect(() => {
     setMounted(true);
@@ -51,29 +53,27 @@ export function BottomSheet({
       return;
     }
 
-    const releaseDock = registerSheetOpen();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const { id, release } = registerModal();
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && isTopModal(id)) {
         onClose();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      releaseDock();
-      document.body.style.overflow = prevOverflow;
+      release();
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, onClose, registerSheetOpen]);
+  }, [open, onClose, registerModal, isTopModal]);
 
   const handleDragEnd = (
     _event: MouseEvent | TouchEvent | PointerEvent,
     info: PanInfo,
   ) => {
-    if (info.offset.y > 105 || info.velocity.y > 420) {
+    if (!swipeToDismiss) return;
+    if (info.offset.y > 90 || info.velocity.y > 420) {
       onClose();
     }
   };
@@ -113,7 +113,7 @@ export function BottomSheet({
         >
           <m.div
             key="sheet-panel"
-            drag="y"
+            drag={swipeToDismiss ? "y" : false}
             dragControls={dragControls}
             dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
@@ -136,8 +136,12 @@ export function BottomSheet({
             onClick={(event) => event.stopPropagation()}
           >
             <div
-              onPointerDown={(event) => dragControls.start(event)}
-              className="touch-none pb-3 pt-1"
+              onPointerDown={(event) => {
+                if (swipeToDismiss) {
+                  dragControls.start(event);
+                }
+              }}
+              className={`${swipeToDismiss ? "touch-none cursor-grab active:cursor-grabbing" : ""} pb-3 pt-1`}
             >
               <div className="mx-auto mb-3.5 h-1.5 w-11 rounded-full bg-rose-gold/45" />
 

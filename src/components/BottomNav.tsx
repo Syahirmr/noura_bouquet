@@ -1,14 +1,13 @@
 "use client";
 
-import { AnimatePresence, m } from "framer-motion";
+import { AnimatePresence, m, useReducedMotion } from "framer-motion";
 import {
+  Calculator,
   ClipboardList,
   Home,
   Package,
   Plus,
   ReceiptText,
-  ScanLine,
-  SlidersHorizontal,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -37,16 +36,22 @@ type SpeedDialAction = {
   badge?: string;
   icon: typeof Home;
   href?: string;
-  onAction?: "budget" | "expense" | "order" | "scan";
+  onAction?: "order" | "expense" | "calc" | "material";
 };
 
 // Ordered top-to-bottom so the most frequent daily actions sit nearest the + thumb
 const SPEED_DIAL_ACTIONS: SpeedDialAction[] = [
   {
-    id: "scan",
-    label: "Scan Struk AI",
-    icon: ScanLine,
-    onAction: "scan",
+    id: "material",
+    label: "Tambah Stok",
+    icon: Package,
+    onAction: "material",
+  },
+  {
+    id: "calc",
+    label: "Kalkulator Harga",
+    icon: Calculator,
+    onAction: "calc",
   },
   {
     id: "expense",
@@ -59,12 +64,6 @@ const SPEED_DIAL_ACTIONS: SpeedDialAction[] = [
     label: "Catat Order",
     icon: ClipboardList,
     onAction: "order",
-  },
-  {
-    id: "budget",
-    label: "Atur Modal",
-    icon: SlidersHorizontal,
-    onAction: "budget",
   },
 ];
 
@@ -101,6 +100,7 @@ export function BottomNav() {
     pathname === "/offline";
 
   const isKeyboardOpen = useKeyboardOpen();
+  const prefersReducedMotion = useReducedMotion();
   const { openSheetCount } = useDockVisibility();
   const { prepareNavigation } = useNavDirection();
   const isDockHidden = isKeyboardOpen || openSheetCount > 0;
@@ -159,13 +159,13 @@ export function BottomNav() {
   const handleSpeedAction = useCallback(
     (action: SpeedDialAction) => {
       setRailOpen(false);
-      if (action.onAction === "budget") {
-        if (pathname === "/") {
-          window.dispatchEvent(new CustomEvent("noura:open-budget"));
+      if (action.onAction === "order") {
+        if (pathname === "/orders") {
+          window.dispatchEvent(new CustomEvent("noura:open-order"));
         } else {
-          setPendingHref("/");
-          prepareNavigation("/");
-          router.push("/?modal=budget");
+          setPendingHref("/orders");
+          prepareNavigation("/orders");
+          router.push("/orders?new=1");
         }
         return;
       }
@@ -181,24 +181,24 @@ export function BottomNav() {
         return;
       }
 
-      if (action.onAction === "order") {
+      if (action.onAction === "calc") {
         if (pathname === "/orders") {
-          window.dispatchEvent(new CustomEvent("noura:open-order"));
+          window.dispatchEvent(new CustomEvent("noura:open-calc"));
         } else {
           setPendingHref("/orders");
           prepareNavigation("/orders");
-          router.push("/orders?new=1");
+          router.push("/orders?calc=1");
         }
         return;
       }
 
-      if (action.onAction === "scan") {
-        if (pathname === "/expenses") {
-          window.dispatchEvent(new CustomEvent("noura:open-scan"));
+      if (action.onAction === "material") {
+        if (pathname === "/materials") {
+          window.dispatchEvent(new CustomEvent("noura:open-material"));
         } else {
-          setPendingHref("/expenses");
-          prepareNavigation("/expenses");
-          router.push("/expenses?scan=1");
+          setPendingHref("/materials");
+          prepareNavigation("/materials");
+          router.push("/materials?new=1");
         }
         return;
       }
@@ -419,7 +419,7 @@ export function BottomNav() {
                             type: "spring",
                             stiffness: 440,
                             damping: 28,
-                            delay: reverseIdx * 0.032,
+                            delay: prefersReducedMotion ? 0 : reverseIdx * 0.03,
                           }}
                           whileTap={{ scale: 0.96 }}
                           onClick={() => handleSpeedAction(action)}

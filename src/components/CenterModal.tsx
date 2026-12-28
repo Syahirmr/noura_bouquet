@@ -12,6 +12,7 @@ type CenterModalProps = {
   title: string;
   subtitle?: string;
   closeOnBackdrop?: boolean;
+  elevated?: boolean;
   children: React.ReactNode;
 };
 
@@ -21,13 +22,14 @@ export function CenterModal({
   title,
   subtitle,
   closeOnBackdrop = false,
+  elevated = false,
   children,
 }: CenterModalProps) {
   const [mounted, setMounted] = useState(false);
   const [isNudging, setIsNudging] = useState(false);
   const nudgeTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
-  const { registerSheetOpen } = useDockVisibility();
+  const { registerModal, isTopModal } = useDockVisibility();
 
   useEffect(() => {
     setMounted(true);
@@ -44,23 +46,20 @@ export function CenterModal({
       return;
     }
 
-    const releaseDock = registerSheetOpen();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const { id, release } = registerModal();
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && isTopModal(id)) {
         onClose();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      releaseDock();
-      document.body.style.overflow = prevOverflow;
+      release();
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open, onClose, registerSheetOpen]);
+  }, [open, onClose, registerModal, isTopModal]);
 
   const handleBackdropClick = () => {
     if (closeOnBackdrop) {
@@ -89,7 +88,9 @@ export function CenterModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-[999] flex items-center justify-center bg-[#1F1518]/55 p-4 backdrop-blur-md"
+          className={`fixed inset-0 ${
+            elevated ? "z-[1020]" : "z-[999]"
+          } flex items-center justify-center bg-[#1F1518]/55 p-4 backdrop-blur-md`}
           onClick={handleBackdropClick}
           role="dialog"
           aria-modal="true"

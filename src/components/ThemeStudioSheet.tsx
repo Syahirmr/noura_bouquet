@@ -633,7 +633,7 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="scrollbar-rose flex snap-x snap-proximity scroll-px-4 gap-2 overflow-x-auto pb-1.5">
             {THEME_PRESETS.map((preset) => {
               const selected = draft.presetKey === preset.key;
               return (
@@ -644,7 +644,7 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
                   transition={SPRING_TAP}
                   disabled={busy}
                   onClick={() => handleSelectPreset(preset.key)}
-                  className={`flex min-h-[46px] items-center gap-2.5 rounded-2xl border px-3 py-2 text-left transition-all ${
+                  className={`flex min-h-[46px] min-w-[144px] shrink-0 snap-start items-center gap-2.5 rounded-2xl border px-3 py-2 text-left transition-all ${
                     selected
                       ? "border-burgundy bg-blush-canvas ring-2 ring-burgundy/15"
                       : "border-pale-pink/90 bg-card-white hover:border-rose-gold/70"

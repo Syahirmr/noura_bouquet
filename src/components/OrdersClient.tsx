@@ -64,6 +64,7 @@ import {
   QUICK_ORDER_DRAFT_KEY,
   type QuickOrderDraft,
 } from "./PricingCalculatorSheet";
+import { SwipeToast, type SwipeToastTone } from "./SwipeToast";
 import { SpringNumber } from "./SpringNumber";
 
 export type OrderStatus = "pending" | "done" | "cancelled";
@@ -260,6 +261,10 @@ export function OrdersClient({
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [pendingAction, setPendingAction] =
     useState<OrderPendingAction | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone: SwipeToastTone;
+  } | null>(null);
   const [expandedUsageOrderId, setExpandedUsageOrderId] = useState<
     number | null
   >(null);
@@ -481,7 +486,13 @@ export function OrdersClient({
       resetCreateForm();
       setCreateOpen(true);
     };
+    const handleOpenCalcEvent = () => {
+      setPricingMode("quick");
+      setPricingRecipeId(null);
+      setPricingOpen(true);
+    };
     window.addEventListener("noura:open-order", handleOpenEvent);
+    window.addEventListener("noura:open-calc", handleOpenCalcEvent);
 
     const params = new URLSearchParams(window.location.search);
     let urlDirty = false;
@@ -489,6 +500,13 @@ export function OrdersClient({
       resetCreateForm();
       setCreateOpen(true);
       params.delete("new");
+      urlDirty = true;
+    }
+    if (params.get("calc") === "1") {
+      setPricingMode("quick");
+      setPricingRecipeId(null);
+      setPricingOpen(true);
+      params.delete("calc");
       urlDirty = true;
     }
     if (params.get("view") === "billing") {
@@ -520,18 +538,19 @@ export function OrdersClient({
       router.replace("/orders", { scroll: false });
       return () => {
         window.removeEventListener("noura:open-order", handleOpenEvent);
+        window.removeEventListener("noura:open-calc", handleOpenCalcEvent);
       };
     }
     if (urlDirty) {
       const nextSearch = params.toString();
-      const cleanUrl = nextSearch
-        ? `${window.location.pathname}?${nextSearch}`
-        : window.location.pathname;
-      window.history.replaceState(null, "", cleanUrl);
+      router.replace(nextSearch ? `/orders?${nextSearch}` : "/orders", {
+        scroll: false,
+      });
     }
 
     return () => {
       window.removeEventListener("noura:open-order", handleOpenEvent);
+      window.removeEventListener("noura:open-calc", handleOpenCalcEvent);
     };
   }, [resetCreateForm, openOrderWithCalcDraft, router]);
 
@@ -925,6 +944,17 @@ export function OrdersClient({
         ),
       );
       router.refresh();
+      setToast({
+        message:
+          nextStatus === "done"
+            ? options?.markPaid
+              ? "Order ditandai selesai & lunas."
+              : "Order ditandai selesai."
+            : nextStatus === "cancelled"
+              ? "Order dibatalkan & stok FIFO dikembalikan."
+              : "Status order diubah ke Pending.",
+        tone: nextStatus === "cancelled" ? "warning" : "emerald",
+      });
     } catch {
       setActionError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
@@ -958,6 +988,10 @@ export function OrdersClient({
         ),
       );
       router.refresh();
+      setToast({
+        message: "Pembayaran order ditandai Lunas.",
+        tone: "emerald",
+      });
     } finally {
       setBusyOrderId(null);
     }
@@ -1055,6 +1089,10 @@ export function OrdersClient({
       }
 
       router.refresh();
+      setToast({
+        message: "Order dihapus & stok FIFO dikembalikan.",
+        tone: "warning",
+      });
     } catch {
       setActionError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
@@ -1199,7 +1237,7 @@ export function OrdersClient({
             </button>
           </div>
 
-          <div className="scrollbar-rose flex items-center gap-2 overflow-x-auto pb-1.5">
+          <div className="scrollbar-rose flex snap-x snap-proximity scroll-px-4 items-center gap-2 overflow-x-auto pb-1.5">
             {recipes.map((recipe) => (
               <m.button
                 key={recipe.id}
@@ -1207,7 +1245,7 @@ export function OrdersClient({
                 whileTap={{ scale: 0.96 }}
                 transition={SPRING_TAP}
                 onClick={() => openOrderWithRecipe(recipe)}
-                className="surface-ceramic inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-2xl px-3.5 py-1.5 text-left"
+                className="surface-ceramic inline-flex min-h-[40px] shrink-0 snap-start items-center gap-2 rounded-2xl px-3.5 py-1.5 text-left"
               >
                 <span className="text-xs font-semibold text-burgundy-dark">
                   {recipe.name}
@@ -1222,7 +1260,7 @@ export function OrdersClient({
       )}
 
       {/* Status Filter Pills */}
-      <div className="scrollbar-rose mb-3.5 flex items-center gap-2 overflow-x-auto pb-1.5">
+      <div className="scrollbar-rose mb-3.5 flex snap-x snap-proximity scroll-px-4 items-center gap-2 overflow-x-auto pb-1.5">
         {filterTabs.map((tab) => {
           const active = filter === tab.id;
           return (
@@ -1232,7 +1270,7 @@ export function OrdersClient({
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
               onClick={() => setFilter(tab.id)}
-              className={`min-h-[38px] shrink-0 rounded-full px-3.5 text-xs font-semibold tabular-nums transition-colors ${
+              className={`min-h-[38px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold tabular-nums transition-colors ${
                 active
                   ? "btn-burgundy text-blush-canvas"
                   : "surface-ceramic text-muted-plum"
@@ -3097,6 +3135,12 @@ export function OrdersClient({
           />
         );
       })()}
+
+      <SwipeToast
+        message={toast?.message ?? null}
+        tone={toast?.tone ?? "emerald"}
+        onDismiss={() => setToast(null)}
+      />
     </>
   );
 }

@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   formatShortIndoDate,
   sortBatchesFifo,
@@ -58,6 +58,7 @@ import {
 } from "./ConfirmActionModal";
 import { MaterialWasteModal } from "./MaterialWasteModal";
 import { PricingCalculatorSheet } from "./PricingCalculatorSheet";
+import { SwipeToast, type SwipeToastTone } from "./SwipeToast";
 
 export type InventoryCategoryDTO = {
   id: number;
@@ -267,6 +268,10 @@ export function MaterialsClient({
 
       await loadWasteHistory();
       router.refresh();
+      setToast({
+        message: "Catatan rusak dibatalkan & stok FIFO dikembalikan.",
+        tone: "emerald",
+      });
     } catch {
       setWasteHistoryError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
@@ -401,10 +406,14 @@ export function MaterialsClient({
   const [opnameSaving, setOpnameSaving] = useState(false);
   const [pendingAction, setPendingAction] =
     useState<MaterialPendingAction | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone: SwipeToastTone;
+  } | null>(null);
   const [eDeleting, setEDeleting] = useState(false);
   const [eError, setEError] = useState<string | null>(null);
 
-  const resetCreateForm = () => {
+  const resetCreateForm = useCallback(() => {
     setCName("");
     setCCategory(categories[0]?.slug ?? "lainnya");
     setCCategoryTouched(false);
@@ -418,7 +427,34 @@ export function MaterialsClient({
     setCPurchasedDate(todayWib);
     setCNotes("");
     setCError(null);
-  };
+  }, [categories, todayWib]);
+
+  // Wire Speed Dial ?new=1 & same-route noura:open-material event
+  useEffect(() => {
+    const handleOpenMaterialEvent = () => {
+      setActiveTab("stock");
+      resetCreateForm();
+      setCreateOpen(true);
+    };
+    window.addEventListener("noura:open-material", handleOpenMaterialEvent);
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("new") === "1") {
+      setActiveTab("stock");
+      resetCreateForm();
+      setCreateOpen(true);
+      params.delete("new");
+      const qs = params.toString();
+      router.replace(qs ? `/materials?${qs}` : "/materials", { scroll: false });
+    }
+
+    return () => {
+      window.removeEventListener(
+        "noura:open-material",
+        handleOpenMaterialEvent,
+      );
+    };
+  }, [resetCreateForm, router]);
 
   const openEditModal = (item: InventoryItemDTO) => {
     setEditingItem(item);
@@ -661,6 +697,10 @@ export function MaterialsClient({
       setOpnameConfirm(false);
       setOpnameOpen(false);
       router.refresh();
+      setToast({
+        message: `Stok ${data.item.name} dikoreksi ke ${formatQty(data.item.stockQty)} ${data.item.unit}.`,
+        tone: "emerald",
+      });
     } catch {
       setEError("Koneksi terganggu. Silakan coba lagi.");
     } finally {
@@ -1186,13 +1226,13 @@ export function MaterialsClient({
       </div>
 
       {/* Dynamic Category Filter Pills + Manage Categories Pill */}
-      <div className="scrollbar-rose mb-2 flex items-center gap-1.5 overflow-x-auto pb-1.5">
+      <div className="scrollbar-rose mb-2 flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5">
         <m.button
           type="button"
           whileTap={{ scale: 0.95 }}
           transition={SPRING_TAP}
           onClick={() => setCategoryFilter("all")}
-          className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
+          className={`min-h-[36px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-colors ${
             categoryFilter === "all"
               ? "btn-burgundy text-blush-canvas"
               : "surface-ceramic text-muted-plum"
@@ -1210,7 +1250,7 @@ export function MaterialsClient({
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
               onClick={() => setCategoryFilter(cat.slug)}
-              className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-xs font-semibold transition-colors ${
+              className={`min-h-[36px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-colors ${
                 active
                   ? "btn-burgundy text-blush-canvas"
                   : "surface-ceramic text-muted-plum"
@@ -1231,7 +1271,7 @@ export function MaterialsClient({
             setCatModalOpen(true);
           }}
           aria-label="Atur kategori stok"
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy"
+          className="inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy"
         >
           <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
           Kategori
@@ -1243,7 +1283,7 @@ export function MaterialsClient({
           transition={SPRING_TAP}
           onClick={handleOpenWasteHistory}
           aria-label="Lihat riwayat bahan rusak"
-          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border border-danger-text/20 bg-danger-bg/65 px-3 text-xs font-semibold text-danger-text"
+          className="inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1 rounded-full border border-danger-text/20 bg-danger-bg/65 px-3 text-xs font-semibold text-danger-text"
         >
           <History className="h-3.5 w-3.5" strokeWidth={2} />
           Riwayat Rusak
@@ -1252,7 +1292,7 @@ export function MaterialsClient({
 
       {/* Stock Status / Sort Pills */}
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="scrollbar-rose flex items-center gap-1.5 overflow-x-auto pb-1.5">
+        <div className="scrollbar-rose flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5">
           {STATUS_MODES.map((mode) => {
             const active = statusMode === mode.id;
             return (
@@ -1260,7 +1300,7 @@ export function MaterialsClient({
                 key={mode.id}
                 type="button"
                 onClick={() => setStatusMode(mode.id)}
-                className={`min-h-[32px] shrink-0 rounded-full border px-3 text-[11px] font-semibold transition-colors ${
+                className={`min-h-[32px] shrink-0 snap-start rounded-full border px-3 text-[11px] font-semibold transition-colors ${
                   active
                     ? "border-burgundy bg-piggy-pink/60 text-burgundy"
                     : "border-pale-pink bg-card-white text-muted-plum"
@@ -2624,10 +2664,29 @@ export function MaterialsClient({
           )}
 
           {wasteLoading ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-xs text-muted-plum">
-              <Loader2 className="h-4 w-4 animate-spin text-burgundy" />
-              Memuat riwayat...
-            </div>
+            <ul
+              aria-busy="true"
+              aria-label="Memuat riwayat bahan rusak"
+              className="space-y-2"
+            >
+              {[0, 1, 2].map((idx) => (
+                <li
+                  key={idx}
+                  className="rounded-2xl border border-pale-pink/80 bg-blush-canvas/70 p-3"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 space-y-2">
+                      <div className="h-3.5 w-32 animate-pulse rounded-full bg-[var(--theme-soft-bg)] motion-reduce:animate-none" />
+                      <div className="h-3 w-24 animate-pulse rounded-full bg-[var(--theme-soft-bg)]/75 motion-reduce:animate-none" />
+                    </div>
+                    <div className="space-y-1.5 text-right">
+                      <div className="ml-auto h-3.5 w-16 animate-pulse rounded-full bg-[var(--theme-soft-bg)] motion-reduce:animate-none" />
+                      <div className="ml-auto h-6 w-18 animate-pulse rounded-full bg-[var(--theme-soft-bg)]/75 motion-reduce:animate-none" />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : wasteLogs.length === 0 ? (
             <div className="rounded-2xl border border-pale-pink bg-blush-canvas/70 p-6 text-center">
               <p className="font-serif text-lg font-semibold text-burgundy-dark">
@@ -2797,6 +2856,11 @@ export function MaterialsClient({
           />
         );
       })()}
+      <SwipeToast
+        message={toast?.message ?? null}
+        tone={toast?.tone ?? "emerald"}
+        onDismiss={() => setToast(null)}
+      />
     </>
   );
 }

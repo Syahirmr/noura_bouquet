@@ -115,6 +115,7 @@ export function ConfirmActionModal({
       title={title}
       subtitle={description}
       closeOnBackdrop={false}
+      elevated={true}
     >
       <div className="space-y-4">
         <div className={`rounded-2xl border p-3.5 ${style.boxClass}`}>

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { preload } from "react-dom";
 import { BottomNav } from "@/components/BottomNav";
 import { MotionProvider } from "@/components/MotionProvider";
+import { PullToRefresh } from "@/components/PullToRefresh";
 import { PwaRegister } from "@/components/PwaRegister";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
@@ -102,6 +103,7 @@ export default async function RootLayout({
               className="paper-grain pointer-events-none fixed inset-0 z-0"
             />
             <div className="relative z-10">
+              <PullToRefresh />
               {children}
               <BottomNav />
             </div>
