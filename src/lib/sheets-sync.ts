@@ -6,6 +6,7 @@ import {
   inventoryBatches,
   inventoryCategories,
   inventoryItems,
+  materialWasteLogs,
   orderMaterialUsages,
   orders,
   receiptItems,
@@ -30,6 +31,11 @@ import {
   toBatchDTO,
   type InventoryUnit,
 } from "@/lib/inventory";
+import {
+  getRemainingBalance,
+  resolvePaymentStatus,
+  type OrderPaymentStatus,
+} from "@/lib/po-utils";
 import {
   getRecipesWithLiveCogs,
   normalizeMiscCostForRead,
@@ -70,6 +76,25 @@ const BATCH_SOURCE_LABELS: Record<InventoryBatch["source"], string> = {
   manual: "Manual",
   backfill: "Stok Awal",
 };
+
+const PAYMENT_STATUS_LABELS: Record<OrderPaymentStatus, string> = {
+  paid: "Lunas",
+  dp: "DP",
+  unpaid: "Belum Bayar",
+};
+
+function toWibIsoDate(dt: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(dt);
+  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
 
 const FORMULA_TRIGGER_REGEX = /^[\s]*[=+\-@\t\r]/;
 
@@ -201,6 +226,7 @@ export async function buildSheetsSyncPayload(
     allCategories,
     allBudgets,
     liveRecipes,
+    allWasteLogs,
   ] = await Promise.all([
     db
       .select()
@@ -229,6 +255,11 @@ export async function buildSheetsSyncPayload(
       .from(budgets)
       .orderBy(desc(budgets.isActive), desc(budgets.id)),
     getRecipesWithLiveCogs(),
+    db
+      .select()
+      .from(materialWasteLogs)
+      .orderBy(desc(materialWasteLogs.createdAt), desc(materialWasteLogs.id))
+      .catch(() => []),
   ]);
 
   // Index lookups
@@ -279,9 +310,30 @@ export async function buildSheetsSyncPayload(
     totalOmzet += order.sellingPrice;
     totalHpp += order.estimatedCogs;
   }
-  const totalLabaBersih = totalOmzet - totalHpp;
+
+  const totalWasteCost = allWasteLogs.reduce(
+    (sum, w) =>
+      sum + (Number.isFinite(w.fifoCost) ? Math.max(0, Math.round(w.fifoCost)) : 0),
+    0,
+  );
+  const totalLabaBersih = totalOmzet - totalHpp - totalWasteCost;
   const avgMargin =
     totalOmzet > 0 ? Number((totalLabaBersih / totalOmzet).toFixed(4)) : 0;
+
+  // Active PO remaining receivables across non-cancelled orders
+  const totalActivePoRemaining = allOrders
+    .filter((o) => o.status !== "cancelled")
+    .reduce(
+      (sum, o) =>
+        sum +
+        getRemainingBalance({
+          status: o.status,
+          paymentStatus: o.paymentStatus,
+          dpAmount: o.dpAmount,
+          totalAmount: o.sellingPrice,
+        }),
+      0,
+    );
 
   // Budget & receipt aggregates
   const activeBudget = allBudgets[0] ?? null;
@@ -294,7 +346,7 @@ export async function buildSheetsSyncPayload(
     : totalBelanjaAll;
   const sisaModal = budgetInitial - budgetSpent;
 
-  // Monthly aggregation across completed orders and receipts
+  // Monthly aggregation across completed orders, receipts, and waste logs (strictly 8 output columns A-H)
   type MonthlyBucket = {
     year: number;
     monthNum: number;
@@ -302,6 +354,7 @@ export async function buildSheetsSyncPayload(
     completedCount: number;
     omzet: number;
     hpp: number;
+    wasteCost: number;
     belanja: number;
   };
   const monthlyMap = new Map<string, MonthlyBucket>();
@@ -317,6 +370,7 @@ export async function buildSheetsSyncPayload(
       completedCount: 0,
       omzet: 0,
       hpp: 0,
+      wasteCost: 0,
       belanja: 0,
     };
     monthlyMap.set(key, created);
@@ -335,13 +389,21 @@ export async function buildSheetsSyncPayload(
     bucket.belanja += receipt.totalAmount;
   }
 
+  for (const waste of allWasteLogs) {
+    const wasteIso = toWibIsoDate(waste.createdAt);
+    const bucket = getOrCreateMonth(wasteIso);
+    bucket.wasteCost += Number.isFinite(waste.fifoCost)
+      ? Math.max(0, Math.round(waste.fifoCost))
+      : 0;
+  }
+
   const monthlyRows: SheetCellValue[][] = Array.from(monthlyMap.values())
     .sort((a, b) => {
       if (b.year !== a.year) return b.year - a.year;
       return b.monthNum - a.monthNum;
     })
     .map((m) => {
-      const laba = m.omzet - m.hpp;
+      const laba = m.omzet - m.hpp - m.wasteCost;
       const margin = m.omzet > 0 ? Number((laba / m.omzet).toFixed(4)) : 0;
       return [
         m.year,
@@ -370,16 +432,31 @@ export async function buildSheetsSyncPayload(
       note: "Akumulasi FIFO bahan & biaya pendukung",
     },
     {
+      label: "Total Bahan Rusak",
+      value: totalWasteCost,
+      format: "currency",
+      note: "Kerugian FIFO bahan sobek/gagal (memotong Laba Bersih)",
+    },
+    {
       label: "Laba Bersih",
       value: totalLabaBersih,
       format: "currency",
-      note: "Omzet dikurangi Total HPP",
+      note:
+        totalWasteCost > 0
+          ? "Omzet - HPP - Bahan Rusak"
+          : "Omzet dikurangi Total HPP",
     },
     {
       label: "Margin Rata-rata",
       value: avgMargin,
       format: "percent",
       note: "Rasio laba bersih terhadap omzet",
+    },
+    {
+      label: "Sisa Tagihan PO Aktif",
+      value: totalActivePoRemaining,
+      format: "currency",
+      note: "Total piutang / sisa pelunasan PO yang belum lunas",
     },
     {
       label: "Total Belanja Bahan",
@@ -458,6 +535,26 @@ export async function buildSheetsSyncPayload(
     const totalOrderHpp = order.estimatedCogs;
     const netProfit = order.sellingPrice - totalOrderHpp;
 
+    const pickupDisplay = order.pickupDate
+      ? order.pickupTime
+        ? `${order.pickupDate} ${order.pickupTime}`
+        : order.pickupDate
+      : "-";
+    const eventDisplay = order.eventTag?.trim() ? order.eventTag.trim() : "-";
+    const dpAmount = order.dpAmount ?? 0;
+    const resolvedPayment = resolvePaymentStatus({
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      dpAmount,
+      totalAmount: order.sellingPrice,
+    });
+    const remainingBalance = getRemainingBalance({
+      status: order.status,
+      paymentStatus: order.paymentStatus,
+      dpAmount,
+      totalAmount: order.sellingPrice,
+    });
+
     return [
       order.id,
       sanitizeSheetCell(order.orderDate),
@@ -473,6 +570,11 @@ export async function buildSheetsSyncPayload(
       netProfit,
       sanitizeSheetCell(breakdownParts.join("; ")),
       sanitizeSheetCell(order.notes ?? ""),
+      sanitizeSheetCell(pickupDisplay),
+      sanitizeSheetCell(eventDisplay),
+      dpAmount,
+      sanitizeSheetCell(PAYMENT_STATUS_LABELS[resolvedPayment]),
+      remainingBalance,
     ];
   });
 
@@ -591,6 +693,27 @@ export async function buildSheetsSyncPayload(
     ];
   });
 
+  // Sheet 6 (7th managed tab): Bahan Rusak
+  const bahanRusakRows: SheetCellValue[][] = allWasteLogs.map((waste) => {
+    const wasteDateIso = toWibIsoDate(waste.createdAt);
+    const { year, monthLabel } = parseIsoYearMonth(wasteDateIso);
+    const fifoLoss = Number.isFinite(waste.fifoCost)
+      ? Math.max(0, Math.round(waste.fifoCost))
+      : 0;
+
+    return [
+      waste.id,
+      sanitizeSheetCell(wasteDateIso),
+      year,
+      sanitizeSheetCell(monthLabel),
+      sanitizeSheetCell(waste.itemName),
+      roundQty(waste.qty),
+      sanitizeSheetCell(waste.unit),
+      fifoLoss,
+      sanitizeSheetCell(waste.notes ?? ""),
+    ];
+  });
+
   return {
     secret: process.env.GOOGLE_SHEETS_SYNC_SECRET?.trim() ?? "",
     syncedAtMs: now.getTime(),
@@ -618,6 +741,11 @@ export async function buildSheetsSyncPayload(
           "Laba Bersih",
           "Rincian Bahan & Biaya",
           "Catatan",
+          "Tanggal Ambil",
+          "Event",
+          "DP",
+          "Status Bayar",
+          "Sisa Tagihan",
         ],
         rows: daftarOrderRows,
         formats: {
@@ -631,6 +759,11 @@ export async function buildSheetsSyncPayload(
           "12": "currency",
           "13": "wrap",
           "14": "wrap",
+          "15": "center",
+          "16": "center",
+          "17": "currency",
+          "18": "center",
+          "19": "currency",
         },
       },
       {
@@ -721,6 +854,29 @@ export async function buildSheetsSyncPayload(
           "4": "wrap",
         },
       },
+      {
+        name: "Bahan Rusak",
+        headers: [
+          "ID",
+          "Tanggal",
+          "Tahun",
+          "Bulan",
+          "Nama Bahan",
+          "Qty Rusak",
+          "Satuan",
+          "Kerugian FIFO",
+          "Catatan",
+        ],
+        rows: bahanRusakRows,
+        formats: {
+          "1": "integer",
+          "3": "year",
+          "6": "number",
+          "7": "center",
+          "8": "currency",
+          "9": "wrap",
+        },
+      },
     ],
   };
 }
@@ -751,7 +907,7 @@ export async function syncToGoogleSheetsNow(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
       redirect: "follow",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(30_000),
     });
 
     if (!res.ok) {

@@ -470,10 +470,10 @@ export async function POST(request: NextRequest) {
     revalidatePath("/materials");
     revalidatePath("/orders");
 
-    // Smart Milestone: auto-sync to Google Sheets ONLY when created order is already Selesai ("done")
-    if (finalOrder.status === "done") {
-      scheduleSheetsSync("order_created_done");
-    }
+    // Keep Ringkasan PO counts, receivables, and Daftar Order synced on every order creation
+    scheduleSheetsSync(
+      finalOrder.status === "done" ? "order_created_done" : "order_created_po",
+    );
 
     return NextResponse.json(
       { order: { ...finalOrder, usages: insertedUsages } },

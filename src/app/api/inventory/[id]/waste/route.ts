@@ -15,6 +15,7 @@ import {
   recalculateInventoryItemSummary,
   roundQty,
 } from "@/lib/inventory";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -191,6 +192,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    scheduleSheetsSync("inventory-waste-logged");
 
     return NextResponse.json(
       {

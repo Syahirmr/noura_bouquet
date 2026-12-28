@@ -446,9 +446,28 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     revalidatePath("/materials");
     revalidatePath("/orders");
 
-    // Smart Milestone: sync when transitioning into/out of Selesai ("done") or editing a Selesai order
-    if (existing.status === "done" || updated.status === "done") {
-      scheduleSheetsSync("order_updated_done");
+    // Sync whenever order status/financial/PO billing fields change (keeps Ringkasan & Daftar Order aligned)
+    const affectsSheets =
+      existing.status === "done" ||
+      updated.status === "done" ||
+      parsed.data.status !== undefined ||
+      parsed.data.sellingPrice !== undefined ||
+      parsed.data.estimatedCogs !== undefined ||
+      parsed.data.miscCost !== undefined ||
+      parsed.data.miscCostItems !== undefined ||
+      parsed.data.dpAmount !== undefined ||
+      parsed.data.paymentStatus !== undefined ||
+      parsed.data.markPaid !== undefined ||
+      parsed.data.pickupDate !== undefined ||
+      parsed.data.pickupTime !== undefined ||
+      parsed.data.eventTag !== undefined;
+
+    if (affectsSheets) {
+      scheduleSheetsSync(
+        existing.status === "done" || updated.status === "done"
+          ? "order_updated_done"
+          : "order_updated_po",
+      );
     }
 
     return NextResponse.json({ order: updated });
@@ -498,10 +517,10 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
     revalidatePath("/materials");
     revalidatePath("/orders");
 
-    // Smart Milestone: sync ONLY when the deleted order was Selesai ("done")
-    if (existing.status === "done") {
-      scheduleSheetsSync("order_deleted_done");
-    }
+    // Sync whenever any order is deleted so Ringkasan PO counts/receivables & Daftar Order stay exact
+    scheduleSheetsSync(
+      existing.status === "done" ? "order_deleted_done" : "order_deleted_po",
+    );
 
     return NextResponse.json({ ok: true, id: deleted?.id ?? orderId });
   } catch (err) {

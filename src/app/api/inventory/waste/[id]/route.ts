@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { inventoryBatches, materialWasteLogs } from "@/db/schema";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 import { recalculateInventoryItemSummary, roundQty } from "@/lib/inventory";
+import { scheduleSheetsSync } from "@/lib/sheets-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -129,6 +130,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     revalidatePath("/");
     revalidatePath("/materials");
     revalidatePath("/orders");
+
+    scheduleSheetsSync("inventory-waste-undone");
 
     return NextResponse.json(
       {
