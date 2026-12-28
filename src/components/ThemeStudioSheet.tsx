@@ -633,7 +633,7 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
             </span>
           </div>
 
-          <div className="scrollbar-rose flex snap-x snap-proximity scroll-px-4 gap-2 overflow-x-auto pb-1.5">
+          <div className="scrollbar-rose scroll-fade-x flex snap-x snap-proximity scroll-px-4 gap-2 overflow-x-auto pb-1.5 pr-6">
             {THEME_PRESETS.map((preset) => {
               const selected = draft.presetKey === preset.key;
               return (

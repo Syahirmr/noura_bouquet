@@ -1,6 +1,6 @@
 "use client";
 
-import { m } from "framer-motion";
+import { AnimatePresence, m } from "framer-motion";
 import {
   AlertTriangle,
   ArrowRight,
@@ -1714,66 +1714,77 @@ export function PricingCalculatorSheet({
             </span>
           </button>
 
-          {formulaOpen && (
-            <div className="space-y-2.5 border-t border-pale-pink/70 bg-blush-canvas/55 px-3.5 py-3 text-[11px]">
-              <ol className="space-y-1.5 text-burgundy-dark tabular-nums">
-                <li>
-                  <span className="font-bold text-burgundy">1. HPP Penuh:</span>{" "}
-                  Modal ({formatIDR(moneySplit.materialAndExtra)}) + Upah (
-                  {formatIDR(breakdown.laborCost)}) + Overhead (
-                  {formatIDR(breakdown.overheadCost)}) ={" "}
-                  <strong>{formatIDR(breakdown.totalHpp)}</strong>
-                </li>
-                {calcMode === "forward" ? (
-                  <>
+          <AnimatePresence initial={false}>
+            {formulaOpen && (
+              <m.div
+                key="formula-accordion-body"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="space-y-2.5 border-t border-pale-pink/70 bg-blush-canvas/55 px-3.5 py-3 text-[11px]">
+                  <ol className="space-y-1.5 text-burgundy-dark tabular-nums">
                     <li>
-                      <span className="font-bold text-burgundy">
-                        2. Rumus Margin:
-                      </span>{" "}
-                      {formatIDR(breakdown.totalHpp)} ÷ (1 − {targetMargin}%) ={" "}
-                      {formatIDR(rawForwardExactPrice)} → dibulatkan{" "}
-                      <strong>{formatIDR(breakdown.suggestedPrice)}</strong>
+                      <span className="font-bold text-burgundy">1. HPP Penuh:</span>{" "}
+                      Modal ({formatIDR(moneySplit.materialAndExtra)}) + Upah (
+                      {formatIDR(breakdown.laborCost)}) + Overhead (
+                      {formatIDR(breakdown.overheadCost)}) ={" "}
+                      <strong>{formatIDR(breakdown.totalHpp)}</strong>
                     </li>
-                    <li className="text-[10.5px] text-muted-plum">
-                      <span className="font-bold text-burgundy">
-                        3. Catatan:
-                      </span>{" "}
-                      Gross Margin dihitung dari harga jual (bukan markup) —
-                      misal Margin 50% = 2× Total HPP, Margin 30% ≈ 1,4× HPP.
-                    </li>
-                  </>
-                ) : (
-                  <>
-                    <li>
-                      <span className="font-bold text-burgundy">
-                        2. Laba Usaha:
-                      </span>{" "}
-                      {formatIDR(reverseEval.sellingPrice)} −{" "}
-                      {formatIDR(breakdown.totalHpp)} ={" "}
-                      <strong>
-                        {reverseEval.businessProfit >= 0 ? "+" : ""}
-                        {formatIDR(reverseEval.businessProfit)}
-                      </strong>{" "}
-                      (Margin{" "}
-                      {formatPercentOneDecimal(reverseEval.actualMarginPercent)}
-                      )
-                    </li>
-                    <li>
-                      <span className="font-bold text-burgundy">
-                        3. Masuk Kantong:
-                      </span>{" "}
-                      Laba ({formatIDR(reverseEval.businessProfit)}) + Upah
-                      Rakit ({formatIDR(breakdown.laborCost)}) ={" "}
-                      <strong>
-                        {reverseEval.totalTakeHome >= 0 ? "+" : ""}
-                        {formatIDR(reverseEval.totalTakeHome)}
-                      </strong>
-                    </li>
-                  </>
-                )}
-              </ol>
-            </div>
-          )}
+                    {calcMode === "forward" ? (
+                      <>
+                        <li>
+                          <span className="font-bold text-burgundy">
+                            2. Rumus Margin:
+                          </span>{" "}
+                          {formatIDR(breakdown.totalHpp)} ÷ (1 − {targetMargin}%) ={" "}
+                          {formatIDR(rawForwardExactPrice)} → dibulatkan{" "}
+                          <strong>{formatIDR(breakdown.suggestedPrice)}</strong>
+                        </li>
+                        <li className="text-[10.5px] text-muted-plum">
+                          <span className="font-bold text-burgundy">
+                            3. Catatan:
+                          </span>{" "}
+                          Gross Margin dihitung dari harga jual (bukan markup) —
+                          misal Margin 50% = 2× Total HPP, Margin 30% ≈ 1,4× HPP.
+                        </li>
+                      </>
+                    ) : (
+                      <>
+                        <li>
+                          <span className="font-bold text-burgundy">
+                            2. Laba Usaha:
+                          </span>{" "}
+                          {formatIDR(reverseEval.sellingPrice)} −{" "}
+                          {formatIDR(breakdown.totalHpp)} ={" "}
+                          <strong>
+                            {reverseEval.businessProfit >= 0 ? "+" : ""}
+                            {formatIDR(reverseEval.businessProfit)}
+                          </strong>{" "}
+                          (Margin{" "}
+                          {formatPercentOneDecimal(reverseEval.actualMarginPercent)}
+                          )
+                        </li>
+                        <li>
+                          <span className="font-bold text-burgundy">
+                            3. Masuk Kantong:
+                          </span>{" "}
+                          Laba ({formatIDR(reverseEval.businessProfit)}) + Upah
+                          Rakit ({formatIDR(breakdown.laborCost)}) ={" "}
+                          <strong>
+                            {reverseEval.totalTakeHome >= 0 ? "+" : ""}
+                            {formatIDR(reverseEval.totalTakeHome)}
+                          </strong>
+                        </li>
+                      </>
+                    )}
+                  </ol>
+                </div>
+              </m.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Feedback Banners */}

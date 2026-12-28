@@ -1152,17 +1152,17 @@ export function OrdersClient({
             </p>
           </div>
 
-          {/* Row 2: Balanced Action Bar */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          {/* Row 2: Symmetrical 2-Button Action Bar */}
+          <div className="mt-3.5 grid grid-cols-2 gap-2.5">
             <m.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() => {
                 resetCreateForm();
                 setCreateOpen(true);
               }}
-              className="btn-rose-satin inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3.5 text-xs font-bold text-burgundy-dark sm:flex-none"
+              className="btn-rose-satin inline-flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-full px-3.5 text-xs font-bold text-burgundy-dark transition-transform duration-150 active:scale-[0.97]"
             >
               <Plus className="h-4 w-4 shrink-0" strokeWidth={2.3} />
               Order
@@ -1170,11 +1170,11 @@ export function OrdersClient({
 
             <m.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() => setBillingOpen(true)}
               aria-label="Buka tagihan PO dan WhatsApp"
-              className="relative inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24 sm:flex-none"
+              className="relative inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-all duration-150 active:scale-[0.97] active:bg-white/24"
             >
               <Receipt className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
               Tagihan
@@ -1183,22 +1183,6 @@ export function OrdersClient({
                   {summary.unpaidCount}
                 </span>
               )}
-            </m.button>
-
-            <m.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              transition={SPRING_TAP}
-              onClick={() => {
-                setPricingMode("quick");
-                setPricingRecipeId(null);
-                setPricingOpen(true);
-              }}
-              aria-label="Buka Kalkulator Harga"
-              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
-            >
-              <Calculator className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} />
-              Kalkulator
             </m.button>
           </div>
         </div>
@@ -1239,15 +1223,15 @@ export function OrdersClient({
             </button>
           </div>
 
-          <div className="scrollbar-rose flex snap-x snap-proximity scroll-px-4 items-center gap-2 overflow-x-auto pb-1.5">
+          <div className="scrollbar-rose scroll-fade-x flex snap-x snap-proximity scroll-px-4 items-center gap-2 overflow-x-auto pb-1.5 pr-6">
             {recipes.map((recipe) => (
               <m.button
                 key={recipe.id}
                 type="button"
-                whileTap={{ scale: 0.96 }}
+                whileTap={{ scale: 0.97 }}
                 transition={SPRING_TAP}
                 onClick={() => openOrderWithRecipe(recipe)}
-                className="surface-ceramic inline-flex min-h-[40px] shrink-0 snap-start items-center gap-2 rounded-2xl px-3.5 py-1.5 text-left"
+                className="surface-ceramic inline-flex min-h-[40px] shrink-0 snap-start items-center gap-2 rounded-2xl px-3.5 py-1.5 text-left transition-transform duration-150 active:scale-[0.97]"
               >
                 <span className="text-xs font-semibold text-burgundy-dark">
                   {recipe.name}
@@ -1262,17 +1246,17 @@ export function OrdersClient({
       )}
 
       {/* Status Filter Pills */}
-      <div className="scrollbar-rose mb-3.5 flex snap-x snap-proximity scroll-px-4 items-center gap-2 overflow-x-auto pb-1.5">
+      <div className="scrollbar-rose scroll-fade-x mb-3.5 flex snap-x snap-proximity scroll-px-4 items-center gap-2 overflow-x-auto pb-1.5 pr-6">
         {filterTabs.map((tab) => {
           const active = filter === tab.id;
           return (
             <m.button
               key={tab.id}
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() => setFilter(tab.id)}
-              className={`min-h-[38px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold tabular-nums transition-colors ${
+              className={`min-h-[38px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold tabular-nums transition-all duration-150 active:scale-[0.97] ${
                 active
                   ? "btn-burgundy text-blush-canvas"
                   : "surface-ceramic text-muted-plum"
@@ -2393,8 +2377,17 @@ export function OrdersClient({
               />
             </button>
 
-            {poSectionOpen && (
-              <div className="space-y-3 border-t border-pale-pink/75 px-3.5 py-3">
+            <AnimatePresence initial={false}>
+              {poSectionOpen && (
+                <m.div
+                  key="po-section-body"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  className="overflow-hidden"
+                >
+                  <div className="space-y-3 border-t border-pale-pink/75 px-3.5 py-3">
                 {/* Tanggal & Jam Ambil + Quick WIB Chips */}
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -2613,8 +2606,10 @@ export function OrdersClient({
                     className="w-full resize-none rounded-xl border border-pale-pink bg-card-white px-3 py-2 text-xs text-burgundy-dark outline-none placeholder:text-muted-plum/60 focus:border-rose-gold"
                   />
                 </div>
-              </div>
-            )}
+                  </div>
+                </m.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Live Net Profit Preview */}

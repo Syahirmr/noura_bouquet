@@ -33,7 +33,9 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const [mounted, setMounted] = useState(false);
   const [isNudging, setIsNudging] = useState(false);
+  const [highlightClose, setHighlightClose] = useState(false);
   const nudgeTimerRef = useRef<number | null>(null);
+  const closeHintTimerRef = useRef<number | null>(null);
   const prefersReducedMotion = useReducedMotion();
   const dragControls = useDragControls();
   const { registerModal, isTopModal } = useDockVisibility();
@@ -44,12 +46,16 @@ export function BottomSheet({
       if (nudgeTimerRef.current !== null) {
         window.clearTimeout(nudgeTimerRef.current);
       }
+      if (closeHintTimerRef.current !== null) {
+        window.clearTimeout(closeHintTimerRef.current);
+      }
     };
   }, []);
 
   useEffect(() => {
     if (!open) {
       setIsNudging(false);
+      setHighlightClose(false);
       return;
     }
 
@@ -83,6 +89,15 @@ export function BottomSheet({
       onClose();
       return;
     }
+    if (closeHintTimerRef.current !== null) {
+      window.clearTimeout(closeHintTimerRef.current);
+    }
+    setHighlightClose(true);
+    closeHintTimerRef.current = window.setTimeout(() => {
+      setHighlightClose(false);
+      closeHintTimerRef.current = null;
+    }, 450);
+
     if (prefersReducedMotion) return;
     if (nudgeTimerRef.current !== null) {
       window.clearTimeout(nudgeTimerRef.current);
@@ -161,7 +176,11 @@ export function BottomSheet({
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={onClose}
                   aria-label={`Tutup ${title}`}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-pale-pink bg-blush-canvas text-burgundy-dark"
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-pale-pink bg-blush-canvas text-burgundy-dark transition-all duration-200 ${
+                    highlightClose
+                      ? "scale-110 ring-2 ring-[var(--theme-primary)]/45 motion-reduce:scale-100"
+                      : ""
+                  }`}
                 >
                   <X className="h-5 w-5" strokeWidth={1.8} />
                 </m.button>

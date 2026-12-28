@@ -110,7 +110,7 @@ export default async function ExpensesPage() {
             Belanja &amp; Struk
           </h1>
           <p className="text-xs text-muted-plum">
-            Riwayat pembelian bahan &amp; rincian item
+            Catat belanja bahan &amp; scan struk otomatis
           </p>
         </div>
         <LogoutButton />

@@ -20,13 +20,14 @@ export default function AppTemplate({
 
   const isTabRoute = getTabIndex(pathname) !== -1;
 
-  // On SSR and initial hard load, direction is always 0 -> renders plain <div> (zero hydration mismatch)
-  if (!isTabRoute || direction === 0) {
-    return <div>{children}</div>;
-  }
-
+  // Directional tab glide when switching main tabs; crisp subtle vertical fade-in on other route entries.
+  // Pure CSS animations with `backwards` fill ensure zero hydration mismatch and zero lingering `transform`.
   const enterClass =
-    direction > 0 ? "animate-route-right" : "animate-route-left";
+    isTabRoute && direction !== 0
+      ? direction > 0
+        ? "animate-route-right"
+        : "animate-route-left"
+      : "animate-route-enter";
 
   return <div className={enterClass}>{children}</div>;
 }

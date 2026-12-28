@@ -100,7 +100,7 @@ export default async function OrdersPage() {
             Order &amp; Laba
           </h1>
           <p className="text-xs text-muted-plum">
-            Resep buket, potong stok Auto-FIFO, &amp; laba bersih
+            Catat pesanan, pantau tagihan DP, &amp; hitung laba
           </p>
         </div>
         <LogoutButton />

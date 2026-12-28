@@ -54,7 +54,7 @@ export default async function MaterialsPage() {
             Stok Bahan
           </h1>
           <p className="text-xs text-muted-plum">
-            Inventori studio, urutan kloter FIFO, &amp; harga satuan
+            Stok otomatis terpotong saat order dicatat
           </p>
         </div>
         <LogoutButton />

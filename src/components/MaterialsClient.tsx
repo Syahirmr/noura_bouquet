@@ -1,6 +1,6 @@
 "use client";
 
-import { m } from "framer-motion";
+import { AnimatePresence, m } from "framer-motion";
 import {
   AlertTriangle,
   BookOpen,
@@ -1001,16 +1001,16 @@ export function MaterialsClient({
           </div>
 
           {/* Row 2: Balanced Action Bar */}
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <div className="mt-3.5 grid grid-cols-2 gap-2.5">
             <m.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() => {
                 resetCreateForm();
                 setCreateOpen(true);
               }}
-              className="btn-rose-satin inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
+              className="btn-rose-satin inline-flex min-h-[42px] items-center justify-center gap-1 whitespace-nowrap rounded-full px-3.5 text-xs font-bold text-burgundy-dark transition-transform duration-150 active:scale-[0.97]"
             >
               <Plus className="h-4 w-4 shrink-0" strokeWidth={2.3} />
               Tambah Stok
@@ -1018,13 +1018,13 @@ export function MaterialsClient({
 
             <m.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() =>
                 openCalculator(activeTab === "recipes" ? "recipe" : "quick")
               }
               aria-label="Buka Kalkulator Harga & Margin"
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-all duration-150 active:scale-[0.97] active:bg-white/24"
             >
               <Calculator className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
               Kalkulator
@@ -1228,13 +1228,13 @@ export function MaterialsClient({
       </div>
 
       {/* Dynamic Category Filter Pills + Manage Categories Pill */}
-      <div className="scrollbar-rose mb-2 flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5">
+      <div className="scrollbar-rose scroll-fade-x mb-2 flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5 pr-6">
         <m.button
           type="button"
-          whileTap={{ scale: 0.95 }}
+          whileTap={{ scale: 0.97 }}
           transition={SPRING_TAP}
           onClick={() => setCategoryFilter("all")}
-          className={`min-h-[36px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-colors ${
+          className={`min-h-[36px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
             categoryFilter === "all"
               ? "btn-burgundy text-blush-canvas"
               : "surface-ceramic text-muted-plum"
@@ -1249,10 +1249,10 @@ export function MaterialsClient({
             <m.button
               key={cat.id}
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() => setCategoryFilter(cat.slug)}
-              className={`min-h-[36px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-colors ${
+              className={`min-h-[36px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
                 active
                   ? "btn-burgundy text-blush-canvas"
                   : "surface-ceramic text-muted-plum"
@@ -1265,7 +1265,7 @@ export function MaterialsClient({
 
         <m.button
           type="button"
-          whileTap={{ scale: 0.95 }}
+          whileTap={{ scale: 0.97 }}
           transition={SPRING_TAP}
           onClick={() => {
             setCatError(null);
@@ -1273,7 +1273,7 @@ export function MaterialsClient({
             setCatModalOpen(true);
           }}
           aria-label="Atur kategori stok"
-          className="inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy"
+          className="inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy transition-transform duration-150 active:scale-[0.97]"
         >
           <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
           Kategori
@@ -1281,11 +1281,11 @@ export function MaterialsClient({
 
         <m.button
           type="button"
-          whileTap={{ scale: 0.95 }}
+          whileTap={{ scale: 0.97 }}
           transition={SPRING_TAP}
           onClick={handleOpenWasteHistory}
           aria-label="Lihat riwayat bahan rusak"
-          className="inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1 rounded-full border border-danger-text/20 bg-danger-bg/65 px-3 text-xs font-semibold text-danger-text"
+          className="inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1 rounded-full border border-danger-text/20 bg-danger-bg/65 px-3 text-xs font-semibold text-danger-text transition-transform duration-150 active:scale-[0.97]"
         >
           <History className="h-3.5 w-3.5" strokeWidth={2} />
           Riwayat Rusak
@@ -1294,7 +1294,7 @@ export function MaterialsClient({
 
       {/* Stock Status / Sort Pills */}
       <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="scrollbar-rose flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5">
+        <div className="scrollbar-rose scroll-fade-x flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5 pr-6">
           {STATUS_MODES.map((mode) => {
             const active = statusMode === mode.id;
             return (
@@ -1302,7 +1302,7 @@ export function MaterialsClient({
                 key={mode.id}
                 type="button"
                 onClick={() => setStatusMode(mode.id)}
-                className={`min-h-[32px] shrink-0 snap-start rounded-full border px-3 text-[11px] font-semibold transition-colors ${
+                className={`min-h-[32px] shrink-0 snap-start rounded-full border px-3 text-[11px] font-semibold transition-all duration-150 active:scale-[0.97] ${
                   active
                     ? "border-burgundy bg-piggy-pink/60 text-burgundy"
                     : "border-pale-pink bg-card-white text-muted-plum"
@@ -1933,7 +1933,7 @@ export function MaterialsClient({
                 </form>
               )}
 
-              {/* Part 3: Collapsible Opname / Koreksi Stok Manual Accordion */}
+              {/* Part 3: Collapsible Samakan Stok Rak (Manual) Accordion */}
               <div className="overflow-hidden rounded-2xl border border-pale-pink/90 bg-card-white">
                 <button
                   type="button"
@@ -1956,7 +1956,7 @@ export function MaterialsClient({
                       className="h-4 w-4 text-burgundy"
                       strokeWidth={2}
                     />
-                    Opname / Koreksi Stok Manual
+                    Samakan Stok Rak (Manual)
                   </span>
                   <ChevronDown
                     className={`h-4 w-4 text-muted-plum transition-transform duration-200 ${
@@ -1965,8 +1965,17 @@ export function MaterialsClient({
                   />
                 </button>
 
-                {opnameOpen && (
-                  <div className="space-y-3 border-t border-pale-pink/75 bg-blush-canvas/55 px-3.5 py-3">
+                <AnimatePresence initial={false}>
+                  {opnameOpen && (
+                    <m.div
+                      key="opname-accordion-body"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                      className="overflow-hidden"
+                    >
+                      <div className="space-y-3 border-t border-pale-pink/75 bg-blush-canvas/55 px-3.5 py-3">
                     <p className="rounded-xl border border-pale-pink/80 bg-card-white/90 px-3 py-2 text-[11px] leading-snug text-muted-plum">
                       Khusus samakan stok dengan hitungan rak fisik. Untuk beli
                       baru pakai menu{" "}
@@ -2099,8 +2108,10 @@ export function MaterialsClient({
                         Simpan Koreksi Stok
                       </button>
                     )}
-                  </div>
-                )}
+                      </div>
+                    </m.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               {/* Active FIFO Batches + Inline + Restock Section */}

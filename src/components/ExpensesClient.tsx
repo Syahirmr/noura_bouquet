@@ -747,13 +747,13 @@ export function ExpensesClient({
             </span>
           </p>
 
-          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+          <div className="mt-3.5 grid grid-cols-2 gap-2.5">
             <m.button
               type="button"
-              whileTap={{ scale: 0.96 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={openScannerModal}
-              className="btn-rose-satin inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-bold text-burgundy-dark"
+              className="btn-rose-satin inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-bold text-burgundy-dark transition-transform duration-150 active:scale-[0.97]"
             >
               <ScanLine className="h-4 w-4 shrink-0" strokeWidth={2.2} />
               Scan Struk AI
@@ -761,13 +761,13 @@ export function ExpensesClient({
 
             <m.button
               type="button"
-              whileTap={{ scale: 0.96 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() => {
                 resetCreateForm();
                 setCreateOpen(true);
               }}
-              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-piggy-pink/35 bg-blush-canvas/12 px-3 text-xs font-semibold text-blush-canvas backdrop-blur-sm"
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-piggy-pink/35 bg-blush-canvas/12 px-3 text-xs font-semibold text-blush-canvas backdrop-blur-sm transition-transform duration-150 active:scale-[0.97]"
             >
               <Plus className="h-4 w-4 shrink-0" strokeWidth={2.2} />
               Catat Belanja
@@ -777,17 +777,17 @@ export function ExpensesClient({
       </section>
 
       {/* Dynamic Funding-Source Filter Pills + Manage Sources Pill */}
-      <div className="scrollbar-rose mb-3.5 flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5">
+      <div className="scrollbar-rose scroll-fade-x mb-3.5 flex snap-x snap-proximity scroll-px-4 items-center gap-1.5 overflow-x-auto pb-1.5 pr-6">
         {fundingFilters.map((source) => {
           const active = selectedFunding === source;
           return (
             <m.button
               key={source}
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileTap={{ scale: 0.97 }}
               transition={SPRING_TAP}
               onClick={() => setSelectedFunding(source)}
-              className={`min-h-[38px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-colors ${
+              className={`min-h-[38px] shrink-0 snap-start rounded-full px-3.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
                 active
                   ? "btn-burgundy text-blush-canvas"
                   : "surface-ceramic text-muted-plum"
@@ -800,7 +800,7 @@ export function ExpensesClient({
 
         <m.button
           type="button"
-          whileTap={{ scale: 0.95 }}
+          whileTap={{ scale: 0.97 }}
           transition={SPRING_TAP}
           onClick={() => {
             setWalletError(null);
@@ -808,7 +808,7 @@ export function ExpensesClient({
             setWalletModalOpen(true);
           }}
           aria-label="Atur sumber dana"
-          className="inline-flex min-h-[38px] shrink-0 snap-start items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy"
+          className="inline-flex min-h-[38px] shrink-0 snap-start items-center gap-1 rounded-full border border-dashed border-rose-gold/65 bg-pale-pink/35 px-3 text-xs font-semibold text-burgundy transition-transform duration-150 active:scale-[0.97]"
         >
           <Settings2 className="h-3.5 w-3.5" strokeWidth={2} />
           Sumber

@@ -294,6 +294,46 @@ body {
   animation: route-enter-from-left 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
+@keyframes route-enter-subtle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes route-enter-reduced {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-route-enter {
+  animation: route-enter-subtle 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Gentle right-edge mask so horizontal filter/recipe rails fade smoothly instead of clipping mid-word */
+.scroll-fade-x {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    black 0%,
+    black calc(100% - 24px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    black 0%,
+    black calc(100% - 24px),
+    transparent 100%
+  );
+}
+
 @keyframes skeleton-delayed-in {
   from {
     opacity: 0;
@@ -361,6 +401,9 @@ body {
   .animate-route-left,
   .animate-shimmer-soft {
     animation: none;
+  }
+  .animate-route-enter {
+    animation: route-enter-reduced 120ms ease-out backwards;
   }
   .animate-skeleton-delayed {
     animation: skeleton-delayed-in 1ms linear 220ms forwards;
