@@ -230,7 +230,7 @@ export function MaterialWasteModal({
                       setCustomSelected(false);
                       setError(null);
                     }}
-                    className={`min-h-[38px] flex-1 rounded-xl border px-2 text-xs font-semibold tabular-nums transition-all duration-150 active:scale-[0.97] disabled:opacity-35 ${
+                    className={`min-h-[38px] min-w-[48px] flex-1 rounded-xl border px-2 text-xs font-semibold tabular-nums transition-all duration-150 active:scale-[0.97] disabled:opacity-35 ${
                       active
                         ? "border-burgundy bg-pale-pink/65 text-burgundy ring-2 ring-burgundy/15"
                         : "border-pale-pink bg-card-white text-burgundy-dark"
@@ -244,7 +244,7 @@ export function MaterialWasteModal({
               <button
                 type="button"
                 onClick={handleSelectCustom}
-                className={`min-h-[38px] flex-1 rounded-xl border px-2.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
+                className={`min-h-[38px] min-w-[68px] flex-1 rounded-xl border px-2.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] ${
                   customSelected || !matchesPreset
                     ? "border-burgundy bg-pale-pink/65 text-burgundy ring-2 ring-burgundy/15"
                     : "border-pale-pink bg-card-white text-burgundy-dark"
@@ -388,35 +388,35 @@ export function MaterialWasteModal({
             </div>
 
             <dl className="space-y-2 rounded-xl border border-danger-text/15 bg-card-white/85 p-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-plum">Bahan</dt>
-                <dd className="truncate font-bold text-burgundy-dark">
+              <div className="flex items-start justify-between gap-3">
+                <dt className="shrink-0 text-muted-plum">Bahan</dt>
+                <dd className="min-w-0 break-words text-right font-bold text-burgundy-dark">
                   {material.name}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-plum">Dipotong</dt>
-                <dd className="font-bold text-danger-text tabular-nums">
+              <div className="flex items-start justify-between gap-3">
+                <dt className="shrink-0 text-muted-plum">Dipotong</dt>
+                <dd className="min-w-0 text-right font-bold text-danger-text tabular-nums">
                   −{qtyFmt.format(qty)} {material.unit}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-muted-plum">Perubahan Stok</dt>
-                <dd className="font-semibold text-burgundy-dark tabular-nums">
+              <div className="flex items-start justify-between gap-3">
+                <dt className="shrink-0 text-muted-plum">Perubahan Stok</dt>
+                <dd className="min-w-0 text-right font-semibold text-burgundy-dark tabular-nums">
                   {qtyFmt.format(available)} → {qtyFmt.format(remainingAfter)}{" "}
                   {material.unit}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-2 border-t border-danger-text/10 pt-2">
-                <dt className="text-muted-plum">Dampak Laba Bersih</dt>
-                <dd className="font-bold text-danger-text tabular-nums">
+              <div className="flex items-start justify-between gap-3 border-t border-danger-text/10 pt-2">
+                <dt className="shrink-0 text-muted-plum">Dampak Laba Bersih</dt>
+                <dd className="min-w-0 text-right font-bold text-danger-text tabular-nums">
                   −±{formatIDR(estimatedLoss)}
                 </dd>
               </div>
               {notes.trim() && (
                 <div className="border-t border-danger-text/10 pt-2">
                   <dt className="text-[10.5px] text-muted-plum">Keterangan</dt>
-                  <dd className="mt-0.5 text-xs font-medium text-burgundy-dark">
+                  <dd className="mt-0.5 break-words text-xs font-medium text-burgundy-dark">
                     {notes.trim()}
                   </dd>
                 </div>

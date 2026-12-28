@@ -147,7 +147,7 @@ export function ConfirmActionModal({
                 >
                   <dt className="shrink-0 text-muted-plum">{row.label}</dt>
                   <dd
-                    className={`min-w-0 text-right tabular-nums ${
+                    className={`min-w-0 break-words text-right tabular-nums ${
                       row.highlight
                         ? `font-bold ${style.highlightValueClass}`
                         : "font-semibold text-burgundy-dark"
@@ -174,7 +174,7 @@ export function ConfirmActionModal({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="min-h-[46px] shrink-0 rounded-2xl border border-pale-pink bg-card-white px-4 text-xs font-semibold text-burgundy-dark transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
+            className="min-h-[46px] shrink-0 whitespace-nowrap rounded-2xl border border-pale-pink bg-card-white px-4 text-xs font-semibold text-burgundy-dark transition-transform duration-150 active:scale-[0.97] disabled:opacity-50"
           >
             {cancelLabel}
           </button>
@@ -185,7 +185,7 @@ export function ConfirmActionModal({
             transition={SPRING_TAP}
             disabled={busy}
             onClick={() => void handleConfirmClick()}
-            className={`flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-2xl px-4 text-xs font-bold transition-transform duration-150 active:scale-[0.97] disabled:opacity-55 ${style.confirmBtnClass}`}
+            className={`flex min-h-[46px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-2xl px-3.5 text-center text-xs font-bold leading-snug transition-transform duration-150 active:scale-[0.97] disabled:opacity-55 ${style.confirmBtnClass}`}
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>{confirmLabel}</span>

@@ -141,7 +141,7 @@ export function BillingSheet({
           <p className="text-[11px] font-medium text-[var(--theme-on-primary)]/80">
             Total Sisa Tagihan PO
           </p>
-          <p className="mt-1 text-[28px] font-bold leading-none tracking-tight tabular-nums">
+          <p className="mt-1 text-2xl font-bold leading-tight tracking-tight tabular-nums sm:text-[28px]">
             {formatIDR(totals.remaining)}
           </p>
           <div className="mt-2.5 flex items-center gap-3 border-t border-white/18 pt-2 text-[11px] text-[var(--theme-on-primary)]/85 tabular-nums">
@@ -204,7 +204,7 @@ export function BillingSheet({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="truncate text-sm font-bold text-burgundy-dark">
+                        <h3 className="break-words text-sm font-bold text-burgundy-dark">
                           {group.customerName}
                         </h3>
                         {group.orders.length > 1 && (

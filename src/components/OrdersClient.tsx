@@ -1133,17 +1133,18 @@ export function OrdersClient({
 
   return (
     <>
-      {/* Velvet Profit Summary Card */}
-      <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4.5 text-blush-canvas">
+      {/* Velvet Profit Summary Card — 2-row mobile-first layout (360px+ safe) */}
+      <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4 sm:p-4.5 text-blush-canvas">
         <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -bottom-10 -right-8 h-44 w-44 text-piggy-pink/[0.11]" />
 
-        <div className="relative z-10 flex items-end justify-between gap-3">
+        <div className="relative z-10">
+          {/* Row 1: Full-Width Metric */}
           <div className="min-w-0">
-            <p className="text-xs text-pale-pink/75">
+            <p className="text-xs text-pale-pink/80">
               Laba Bersih ({summary.doneCount} order selesai)
             </p>
             <p
-              className={`mt-1 text-[30px] font-bold leading-none tracking-tight ${
+              className={`mt-1 text-2xl font-bold leading-tight tracking-tight tabular-nums sm:text-[30px] ${
                 summary.netProfit < 0 ? "text-[#FFB3C1]" : "text-blush-canvas"
               }`}
             >
@@ -1151,21 +1152,20 @@ export function OrdersClient({
             </p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Row 2: Balanced Action Bar */}
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <m.button
               type="button"
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
               onClick={() => {
-                setPricingMode("quick");
-                setPricingRecipeId(null);
-                setPricingOpen(true);
+                resetCreateForm();
+                setCreateOpen(true);
               }}
-              aria-label="Buka Kalkulator Harga"
-              title="Kalkulator Harga"
-              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/28 bg-white/14 text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+              className="btn-rose-satin inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3.5 text-xs font-bold text-burgundy-dark sm:flex-none"
             >
-              <Calculator className="h-4 w-4" strokeWidth={2.1} />
+              <Plus className="h-4 w-4 shrink-0" strokeWidth={2.3} />
+              Order
             </m.button>
 
             <m.button
@@ -1174,9 +1174,9 @@ export function OrdersClient({
               transition={SPRING_TAP}
               onClick={() => setBillingOpen(true)}
               aria-label="Buka tagihan PO dan WhatsApp"
-              className="relative inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/28 bg-white/14 px-3 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+              className="relative inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24 sm:flex-none"
             >
-              <Receipt className="h-3.5 w-3.5" strokeWidth={2.2} />
+              <Receipt className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
               Tagihan
               {summary.unpaidCount > 0 && (
                 <span className="inline-flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-amber-300 px-1 text-[10px] font-bold text-burgundy-dark tabular-nums">
@@ -1190,27 +1190,29 @@ export function OrdersClient({
               whileTap={{ scale: 0.95 }}
               transition={SPRING_TAP}
               onClick={() => {
-                resetCreateForm();
-                setCreateOpen(true);
+                setPricingMode("quick");
+                setPricingRecipeId(null);
+                setPricingOpen(true);
               }}
-              className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
+              aria-label="Buka Kalkulator Harga"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
             >
-              <Plus className="h-4 w-4" strokeWidth={2.3} />
-              Order
+              <Calculator className="h-3.5 w-3.5 shrink-0" strokeWidth={2.1} />
+              Kalkulator
             </m.button>
           </div>
         </div>
 
         <div className="relative z-10 mt-3.5 grid grid-cols-2 gap-2.5 rounded-2xl border border-pale-pink/15 bg-blush-canvas/[0.07] px-3.5 py-2.5 backdrop-blur-sm">
-          <div>
+          <div className="min-w-0">
             <p className="text-[10px] text-pale-pink/65">Omzet Selesai</p>
-            <p className="mt-0.5 text-sm font-bold text-blush-canvas tabular-nums">
+            <p className="mt-0.5 truncate text-sm font-bold text-blush-canvas tabular-nums">
               {formatIDR(summary.revenue)}
             </p>
           </div>
-          <div className="text-right">
+          <div className="min-w-0 text-right">
             <p className="text-[10px] text-pale-pink/65">Total HPP</p>
-            <p className="mt-0.5 text-sm font-bold text-pale-pink tabular-nums">
+            <p className="mt-0.5 truncate text-sm font-bold text-pale-pink tabular-nums">
               {formatIDR(summary.cogs)}
             </p>
           </div>
@@ -1599,7 +1601,7 @@ export function OrdersClient({
 
                 {/* Smart Payment + Completion Actions for Pending Unpaid/DP Orders */}
                 {order.status === "pending" && remainingBalance > 0 && (
-                  <div className="mt-3 flex items-center gap-2 border-t border-burgundy/[0.07] pt-3">
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-burgundy/[0.07] pt-3">
                     <button
                       type="button"
                       disabled={isBusy}
@@ -1610,12 +1612,12 @@ export function OrdersClient({
                           markPaid: true,
                         })
                       }
-                      className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-profit-text px-3 text-xs font-semibold text-card-white shadow-xs transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
+                      className="inline-flex min-h-[38px] min-w-[140px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-profit-text px-3 text-xs font-semibold text-card-white shadow-xs transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
                     >
                       {isBusy ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : (
-                        <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
+                        <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.4} />
                       )}
                       Selesai &amp; Lunas
                     </button>
@@ -1626,7 +1628,7 @@ export function OrdersClient({
                       onClick={() =>
                         setPendingAction({ kind: "markPaid", order })
                       }
-                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 rounded-xl border border-profit-text/25 bg-profit-bg px-3 text-xs font-bold text-profit-text transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
+                      className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl border border-profit-text/25 bg-profit-bg px-3 text-xs font-bold text-profit-text transition-transform duration-150 active:scale-[0.97] disabled:opacity-60"
                     >
                       Tandai Lunas
                     </button>

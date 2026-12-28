@@ -732,30 +732,30 @@ export function ExpensesClient({
   return (
     <>
       {/* Velvet Summary Card with Scan Struk AI + Catat Belanja CTAs */}
-      <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4.5 text-blush-canvas">
+      <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4 sm:p-4.5 text-blush-canvas">
         <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -bottom-10 -right-8 h-44 w-44 text-piggy-pink/[0.11]" />
 
-        <div className="relative z-10">
-          <p className="text-xs text-pale-pink/75">{budgetName}</p>
-          <p className="mt-1 text-[30px] font-bold leading-none tracking-tight text-blush-canvas">
+        <div className="relative z-10 min-w-0">
+          <p className="truncate text-xs text-pale-pink/80">{budgetName}</p>
+          <p className="mt-1 text-2xl font-bold leading-tight tracking-tight text-blush-canvas tabular-nums sm:text-[30px]">
             <SpringNumber value={totalSpent} />
           </p>
-          <p className="mt-1.5 text-xs text-pale-pink/78 tabular-nums">
+          <p className="mt-1.5 text-xs text-pale-pink/80 tabular-nums">
             {receipts.length} struk · Sisa modal{" "}
             <span className="font-semibold text-blush-canvas">
               {formatIDR(remainingBudget)}
             </span>
           </p>
 
-          <div className="mt-4 flex items-center gap-2.5">
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <m.button
               type="button"
               whileTap={{ scale: 0.96 }}
               transition={SPRING_TAP}
               onClick={openScannerModal}
-              className="btn-rose-satin inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
+              className="btn-rose-satin inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-bold text-burgundy-dark"
             >
-              <ScanLine className="h-4 w-4" strokeWidth={2.2} />
+              <ScanLine className="h-4 w-4 shrink-0" strokeWidth={2.2} />
               Scan Struk AI
             </m.button>
 
@@ -767,9 +767,9 @@ export function ExpensesClient({
                 resetCreateForm();
                 setCreateOpen(true);
               }}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full border border-piggy-pink/35 bg-blush-canvas/12 px-3.5 text-xs font-semibold text-blush-canvas backdrop-blur-sm"
+              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-piggy-pink/35 bg-blush-canvas/12 px-3 text-xs font-semibold text-blush-canvas backdrop-blur-sm"
             >
-              <Plus className="h-4 w-4" strokeWidth={2.2} />
+              <Plus className="h-4 w-4 shrink-0" strokeWidth={2.2} />
               Catat Belanja
             </m.button>
           </div>

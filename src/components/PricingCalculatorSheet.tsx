@@ -761,21 +761,21 @@ export function PricingCalculatorSheet({
       subtitle="Hitung transparan: modal, upah rakit, & total masuk kantong"
     >
       {/* Sticky Transparent Result Summary Card */}
-      <div className="sticky -top-5 z-20 -mx-5 -mt-1 mb-3.5 border-b border-pale-pink/75 bg-card-white/95 px-5 pb-3 pt-1 backdrop-blur-sm">
+      <div className="sticky -top-4 z-20 -mx-4 -mt-1 mb-3.5 border-b border-pale-pink/75 bg-card-white/95 px-4 pb-3 pt-1 backdrop-blur-sm sm:-top-5 sm:-mx-5 sm:px-5">
         <div className="surface-velvet relative overflow-hidden rounded-2xl p-3.5 text-[var(--theme-on-primary)]">
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-[10.5px] font-medium text-[var(--theme-on-primary)]/80">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[10.5px] font-medium text-[var(--theme-on-primary)]/80">
                 {calcMode === "forward"
                   ? "Harga Saran (Bulat Rp1.000)"
                   : "Cek Harga Jual Sendiri"}
               </p>
-              <p className="mt-0.5 text-[26px] font-bold leading-none tracking-tight tabular-nums">
+              <p className="mt-0.5 truncate text-2xl font-bold leading-tight tracking-tight tabular-nums sm:text-[26px]">
                 <NumberTicker value={activeSellingPrice} />
               </p>
             </div>
 
-            <div className="flex flex-col items-end gap-1">
+            <div className="flex shrink-0 flex-col items-end gap-1">
               {calcMode === "reverse" && customSellingNum > 0 ? (
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
@@ -854,11 +854,11 @@ export function PricingCalculatorSheet({
           {breakdown.laborCost > 0 && activeSellingPrice > 0 && (
             <div className="mt-2.5 rounded-xl border border-white/22 bg-black/18 px-3 py-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold">
-                  <Wallet className="h-3.5 w-3.5" strokeWidth={2} />
+                <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] font-semibold">
+                  <Wallet className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                   Total Masuk Kantong
                 </span>
-                <span className="text-sm font-bold tabular-nums">
+                <span className="shrink-0 text-sm font-bold tabular-nums">
                   <NumberTicker value={activeTotalTakeHome} showPlus />
                 </span>
               </div>
@@ -912,10 +912,10 @@ export function PricingCalculatorSheet({
 
       <div className="space-y-4">
         {/* Calculation Direction Mode Toggle: Smooth CSS Sliding Pill */}
-        <div className="relative grid grid-cols-2 rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
+        <div className="relative grid grid-cols-2 overflow-hidden rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
           <span
             aria-hidden="true"
-            className={`btn-burgundy pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-xl shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+            className={`btn-burgundy pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-xl shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
               calcMode === "reverse" ? "translate-x-full" : "translate-x-0"
             }`}
           />
@@ -942,7 +942,7 @@ export function PricingCalculatorSheet({
                     setCustomSellingPriceStr(String(breakdown.suggestedPrice));
                   }
                 }}
-                className={`relative z-10 min-h-[38px] rounded-xl px-2 text-xs font-bold transition-colors duration-150 ${
+                className={`relative z-10 min-h-[38px] whitespace-nowrap rounded-xl px-1.5 text-[11.5px] font-bold transition-colors duration-150 sm:px-2 sm:text-xs ${
                   active
                     ? "text-[var(--theme-on-primary)]"
                     : "text-muted-plum hover:text-burgundy-dark"
@@ -1082,10 +1082,10 @@ export function PricingCalculatorSheet({
 
         {/* Source Mode Selector: Smooth CSS Sliding Pill */}
         <div className="border-t border-pale-pink/80 pt-3.5">
-          <div className="relative mb-3 grid grid-cols-2 rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
+          <div className="relative mb-3 grid grid-cols-2 overflow-hidden rounded-2xl border border-pale-pink/85 bg-blush-canvas p-1">
             <span
               aria-hidden="true"
-              className={`pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-xl bg-card-white shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+              className={`pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-xl bg-card-white shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
                 sourceMode === "quick" ? "translate-x-full" : "translate-x-0"
               }`}
             />
@@ -1102,7 +1102,7 @@ export function PricingCalculatorSheet({
                   key={tab.id}
                   type="button"
                   onClick={() => handleSwitchSourceMode(tab.id)}
-                  className={`relative z-10 flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-2 text-xs font-semibold transition-colors duration-150 ${
+                  className={`relative z-10 flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-1.5 text-[11.5px] font-semibold transition-colors duration-150 sm:px-2 sm:text-xs ${
                     active ? "text-burgundy-dark" : "text-muted-plum"
                   }`}
                 >
@@ -1399,8 +1399,8 @@ export function PricingCalculatorSheet({
                           </div>
 
                           {/* Unit-aware quick chips + line subtotal */}
-                          <div className="mt-2 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1">
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
                               {linePresets.map((chip) => {
                                 const active = currentQty === chip.value;
                                 return (
@@ -1832,15 +1832,15 @@ export function PricingCalculatorSheet({
                   transition={SPRING_TAP}
                   disabled={activeSellingPrice <= 0}
                   onClick={() => void handleCopyQuickSummary()}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-pale-pink bg-card-white px-3 text-xs font-semibold text-burgundy-dark disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-pale-pink bg-card-white px-2.5 text-[11.5px] font-semibold text-burgundy-dark disabled:opacity-50 sm:px-3 sm:text-xs"
                 >
                   {copiedSummary ? (
                     <Check
-                      className="h-3.5 w-3.5 text-profit-text"
+                      className="h-3.5 w-3.5 shrink-0 text-profit-text"
                       strokeWidth={2.4}
                     />
                   ) : (
-                    <Copy className="h-3.5 w-3.5" strokeWidth={2} />
+                    <Copy className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                   )}
                   {copiedSummary ? "Tersalin!" : "Salin Ringkasan"}
                 </m.button>
@@ -1850,9 +1850,9 @@ export function PricingCalculatorSheet({
                   whileTap={{ scale: 0.97 }}
                   transition={SPRING_TAP}
                   onClick={handleResetQuickSim}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-pale-pink bg-blush-canvas/80 px-3 text-xs font-semibold text-muted-plum transition-colors active:bg-pale-pink/40"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-pale-pink bg-blush-canvas/80 px-2.5 text-[11.5px] font-semibold text-muted-plum transition-colors active:bg-pale-pink/40 sm:px-3 sm:text-xs"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.9} />
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" strokeWidth={1.9} />
                   Reset Simulasi
                 </m.button>
               </div>

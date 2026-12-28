@@ -974,46 +974,34 @@ export function MaterialsClient({
 
   return (
     <>
-      {/* Velvet Inventory Summary Bar */}
-      <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4.5 text-blush-canvas">
+      {/* Velvet Inventory Summary Bar — 2-row mobile-first layout (360px+ safe) */}
+      <section className="surface-velvet relative mb-4 overflow-hidden rounded-[28px] p-4 sm:p-4.5 text-blush-canvas">
         <BotanicalHeroWatermark className="animate-botanical-sway pointer-events-none absolute -bottom-10 -right-8 h-44 w-44 text-piggy-pink/[0.11]" />
 
-        <div className="relative z-10 flex items-center justify-between gap-3">
+        <div className="relative z-10">
+          {/* Row 1: Full-Width Metric + Status Badge */}
           <div className="min-w-0">
-            <p className="text-xs text-pale-pink/75">Total Inventori Studio</p>
-            <p className="mt-1 text-[28px] font-bold leading-none tracking-tight text-blush-canvas tabular-nums">
-              {summary.totalKinds} Jenis
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <p className="text-xs text-pale-pink/80">Total Inventori Studio</p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+              <p className="text-2xl font-bold leading-tight tracking-tight text-blush-canvas tabular-nums sm:text-[28px]">
+                {summary.totalKinds} Jenis
+              </p>
               {summary.alertCount > 0 ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#FF94A8]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#FFD5DD] tabular-nums">
-                  <AlertTriangle className="h-3 w-3" />
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
                   {summary.alertCount} menipis / habis
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#8DE0B4]/20 px-2.5 py-0.5 text-[11px] font-semibold text-[#C9F5DD]">
-                  <Check className="h-3 w-3" />
+                  <Check className="h-3 w-3 shrink-0" />
                   Semua stok aman
                 </span>
               )}
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <m.button
-              type="button"
-              whileTap={{ scale: 0.95 }}
-              transition={SPRING_TAP}
-              onClick={() =>
-                openCalculator(activeTab === "recipes" ? "recipe" : "quick")
-              }
-              aria-label="Buka Kalkulator Harga & Margin"
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/28 bg-white/14 px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
-            >
-              <Calculator className="h-3.5 w-3.5" strokeWidth={2.2} />
-              Kalkulator
-            </m.button>
-
+          {/* Row 2: Balanced Action Bar */}
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
             <m.button
               type="button"
               whileTap={{ scale: 0.95 }}
@@ -1022,20 +1010,34 @@ export function MaterialsClient({
                 resetCreateForm();
                 setCreateOpen(true);
               }}
-              className="btn-rose-satin inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
+              className="btn-rose-satin inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-full px-3.5 text-xs font-bold text-burgundy-dark"
             >
-              <Plus className="h-4 w-4" strokeWidth={2.3} />
-              Stok
+              <Plus className="h-4 w-4 shrink-0" strokeWidth={2.3} />
+              Tambah Stok
+            </m.button>
+
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              transition={SPRING_TAP}
+              onClick={() =>
+                openCalculator(activeTab === "recipes" ? "recipe" : "quick")
+              }
+              aria-label="Buka Kalkulator Harga & Margin"
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/28 bg-white/14 px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] backdrop-blur-xs transition-colors active:bg-white/24"
+            >
+              <Calculator className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
+              Kalkulator
             </m.button>
           </div>
         </div>
       </section>
 
       {/* Clean Top View Tabs with Smooth CSS Sliding Pill: Stok Bahan | Resep Buket */}
-      <div className="surface-ceramic relative mb-3 grid grid-cols-2 rounded-2xl p-1">
+      <div className="surface-ceramic relative mb-3 grid grid-cols-2 overflow-hidden rounded-2xl p-1">
         <span
           aria-hidden="true"
-          className={`btn-burgundy pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-0.25rem)] rounded-xl shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          className={`btn-burgundy pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-xl shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
             activeTab === "recipes" ? "translate-x-full" : "translate-x-0"
           }`}
         />

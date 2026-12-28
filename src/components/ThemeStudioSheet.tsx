@@ -449,7 +449,7 @@ export function ThemeStudioSheet({ open, onClose }: ThemeStudioSheetProps) {
         subtitle="Atur warna dan foto latar dengan pratinjau langsung"
       >
       {/* Sticky Mini Live Preview (Hybrid Option C) */}
-      <div className="sticky -top-5 z-20 -mx-5 -mt-1 mb-4 border-b border-pale-pink/75 bg-card-white/95 px-5 pb-3 pt-1 backdrop-blur-sm">
+      <div className="sticky -top-4 z-20 -mx-4 -mt-1 mb-4 border-b border-pale-pink/75 bg-card-white/95 px-4 pb-3 pt-1 backdrop-blur-sm sm:-top-5 sm:-mx-5 sm:px-5">
         <div
           className="relative overflow-hidden rounded-2xl border p-2.5"
           style={{

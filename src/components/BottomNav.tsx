@@ -393,10 +393,10 @@ export function BottomNav() {
                   exit={{ opacity: 0, scale: 0.92, y: 10 }}
                   transition={{ type: "spring", stiffness: 420, damping: 28 }}
                   style={{ transformOrigin: "bottom right" }}
-                  className="pointer-events-none absolute bottom-[86px] right-0 z-[100] flex flex-col items-end"
+                  className="pointer-events-none absolute bottom-[78px] right-0 z-[100] flex max-w-[calc(100vw-2rem)] flex-col items-end"
                 >
-                  {/* Vertical smoked dark-burgundy frosted glass rail directly aligned above + */}
-                  <div className="relative flex flex-col items-end gap-2.5">
+                  {/* Vertical smoked frosted glass rail directly aligned above + */}
+                  <div className="relative flex flex-col items-end gap-2">
                     {/* Continuous translucent vertical capsule backdrop behind the 4 circular icon wells */}
                     <div
                       aria-hidden="true"

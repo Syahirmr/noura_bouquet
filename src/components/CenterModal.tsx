@@ -90,7 +90,7 @@ export function CenterModal({
           transition={{ duration: 0.2 }}
           className={`fixed inset-0 ${
             elevated ? "z-[1020]" : "z-[999]"
-          } flex items-center justify-center bg-[#1F1518]/55 p-4 backdrop-blur-md`}
+          } flex items-center justify-center bg-[#1F1518]/55 p-3 backdrop-blur-md sm:p-4`}
           onClick={handleBackdropClick}
           role="dialog"
           aria-modal="true"
@@ -111,7 +111,7 @@ export function CenterModal({
               damping: isNudging ? 26 : 38,
               mass: 0.9,
             }}
-            className="surface-modal relative max-h-[84dvh] w-full max-w-[392px] overflow-y-auto rounded-[28px] p-5 will-change-transform"
+            className="surface-modal relative max-h-[88dvh] w-full max-w-[392px] overflow-y-auto rounded-[28px] p-4 will-change-transform sm:p-5"
             onClick={(event) => event.stopPropagation()}
           >
             {/* Specular top rim */}
@@ -120,9 +120,9 @@ export function CenterModal({
               className="pointer-events-none absolute inset-x-10 top-0 h-[1.5px] rounded-full bg-gradient-to-r from-transparent via-white to-transparent"
             />
 
-            <div className="mb-4 flex items-start justify-between gap-3">
+            <div className="mb-4 flex items-start justify-between gap-2.5 sm:gap-3">
               <div className="min-w-0">
-                <h2 className="font-serif text-[25px] font-semibold leading-tight text-burgundy-dark">
+                <h2 className="font-serif text-[22px] font-semibold leading-tight text-burgundy-dark sm:text-[25px]">
                   {title}
                 </h2>
                 {subtitle && (
