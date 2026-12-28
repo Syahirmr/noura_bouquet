@@ -47,14 +47,14 @@ Catatan permanen dari proyek **Noura Bouquet** (Next.js 16 App Router + Tailwind
 - **UAT Mobile di Preview:** Untuk uji langsung di HP dari deployment Vercel Preview, gunakan fitur **Shareable Link** (paket Hobby mengizinkan 1 link aktif) atau sesuaikan *Deployment Protection* jika aplikasi sudah memiliki gerbang login default-deny sendiri (seperti `/pin` + `src/proxy.ts`).
 - **Alur Rilis Bersih:** Uji fitur di Preview `staging` → merge `staging` ke `master` (promote ke Production) → segera kembalikan branch lokal ke `staging` (`git checkout staging`).
 
-## 5. NON-BLOCKING WEBHOOK & GOOGLE APPS SCRIPT GOTCHAS
-- **Ketahanan Cold Start & Konkurensi:** Panggil webhook eksternal lewat `after()` dari `next/server` agar respon API pengguna tidak menunggu, gunakan timeout `30s` (aman untuk cold start Apps Script), lalu pasang `LockService.getScriptLock()` + guard timestamp (`LAST_SYNC_MS`) di sisi receiver agar sync paralel tidak menimpa data dengan snapshot lebih lama.
-- **Aturan Wajib Publish Apps Script:** Menyimpan kode di editor GAS **tidak** memperbarui URL `/exec`. Setiap perubahan wajib dipublikasikan lewat **Deploy → Manage deployments → Edit → New version → Deploy**.
-- **Standar UX Spreadsheet Otomatis:**
-  - Biarkan tabel kelolaan tetap satu baris rapi (`WrapStrategy.OVERFLOW`, hindari row tinggi berantakan).
-  - Paksa kolom **`Tahun`** memakai format `"0"` (jangan `"integer"` default dengan pemisah ribuan, supaya tampil `2026` bukan `2,026`).
-  - Sisakan **1 baris kosong** di antara banner judul (*merged*) dan baris header agar fitur Filter & Sort di Google Sheets berjalan normal.
-  - Perlakukan 6 tab hasil sync sebagai **read-only**; pengguna tetap bebas membuat tab analisis/catatan pribadi tambahan di workbook yang sama.
+## 5. NON-BLOCKING WEBHOOK & GOOGLE APPS SCRIPT GOTCHAS (Sync v2.2)
+- **Ketahanan Cold Start & Konkurensi:** Panggil webhook eksternal lewat `after()` dari `next/server` agar respon API pengguna tidak menunggu, gunakan timeout **`30_000`ms** (`30s`, aman untuk cold start Apps Script), lalu pasang `LockService.getScriptLock()` + guard timestamp (`LAST_SYNC_MS`) di sisi receiver agar sync paralel tidak menimpa data dengan snapshot lebih lama.
+- **Aturan Wajib Publish & Referensi Skrip (`docs/google-apps-script.gs`):** Simpan salinan referensi bebas secret di `docs/google-apps-script.gs` (`SYNC_SECRET` wajib dibaca dari `PropertiesService.getScriptProperties()`). Menyimpan kode di editor GAS **tidak** memperbarui URL `/exec`; setiap perubahan wajib dipublikasikan lewat **Deploy → Manage deployments → Edit → New version → Deploy**.
+- **Standar UX Spreadsheet Otomatis (7 Managed Tabs):**
+  - Gunakan **`targetPos` dinamis** saat merapikan urutan 7 tab kelolaan (`Ringkasan`, `Daftar Order`, `Belanja & Struk`, `Stok Bahan`, `Kloter FIFO`, `Resep Buket`, `Bahan Rusak`) agar tidak error jika tab baru ditambahkan dan tab pribadi pengguna tetap aman di sisi kanan.
+  - Kunci bentuk **`summary.monthlyRows` tepat di 8 kolom (`A–H`)** saat memperbarui logika laba bulanan (misal memotong `Bahan Rusak` di kolom F) supaya skrip format Apps Script tidak pernah pecah.
+  - Biarkan tabel kelolaan tetap satu baris rapi (`WrapStrategy.OVERFLOW`), pakai format `#,##0.####` untuk kuantitas pecahan FIFO, `'"Rp"#,##0;-"Rp"#,##0;"Rp"0'` untuk Rupiah negatif/nol, dan paksa kolom **`Tahun`** memakai format `"0"` (bukan pemisah ribuan).
+  - Sisakan **1 baris kosong** di antara banner judul (*merged*) dan baris header agar fitur Filter & Sort di Google Sheets berjalan normal, dan perlakukan 7 tab hasil sync sebagai **read-only**.
 
 ## 6. DYNAMIC THEMING, LIGHTWEIGHT MEDIA & PWA CACHE HYGIENE
 - **Pemisahan Client/Server (`theme-utils.ts` vs `theme.ts`):** Simpan seluruh helper tema murni (preset, validator, kalkulator kontras WCAG, `buildThemeCssVars`) di file bebas import database (`src/lib/theme-utils.ts`) agar driver `@neondatabase/serverless` / `drizzle-orm` tidak pernah bocor ke client bundle saat diimport oleh `ThemeProvider` atau modal editor.
